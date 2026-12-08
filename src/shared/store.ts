@@ -286,6 +286,11 @@ export interface SessionStore {
   live?: LiveState;
   /** Window id of the open pop-out, so a second click focuses it instead of opening another. */
   popoutId?: number | null;
+  /**
+   * When (ms) a card on the page opened the toolbar popup only to unlock. That popup closes once it's unlocked, so
+   * it doesn't cover the card or menu that asked for it.
+   */
+  unlockFor?: number | null;
   /** In-page surfaces by token. */
   surfaces?: Record<string, Surface>;
   /** Save prompts waiting for an answer, by token. */

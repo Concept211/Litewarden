@@ -39,7 +39,12 @@ export interface Boot {
   listType: number;
   /** The screen the popup was on when it closed, to open on again (see where.ts). */
   where: PopupScreen | null;
+  /** A card on the page opened this popup only to unlock: it closes once unlocked (see SessionStore.unlockFor). */
+  unlockOnly: boolean;
 }
+
+/** How long after a card asks for the popup its start-up still counts as that popup. */
+const UNLOCK_FOR_MS = 10_000;
 
 export const isPopout = () => new URLSearchParams(location.search).has('popout');
 
@@ -66,7 +71,7 @@ export async function boot(): Promise<Boot> {
   const [l, m, tab] = await Promise.all([
     local.get('account', 'settings', 'lastSync', 'lastSyncError', 'lastSyncErrorName', 'pinWrapped', 'kdfDismissed', 'listFolder', 'listType'),
     // Small keys only: the full index (megabytes for a big vault) is read after the first paint.
-    mem.get('session', 'indexCount', 'recentItems', 'tabMatches', 'pinWrapped', 'lockout', 'failures', 'popupWhere'),
+    mem.get('session', 'indexCount', 'recentItems', 'tabMatches', 'pinWrapped', 'lockout', 'failures', 'popupWhere', 'unlockFor'),
     targetTab(),
   ]);
   const settings = withDefaults(l.settings);
@@ -77,6 +82,10 @@ export async function boot(): Promise<Boot> {
   const where = unlocked ? pickScreen(m.popupWhere) : null;
   // Too old to reopen, so it goes now rather than at the lock: it can hold a saved item's fields.
   if (m.popupWhere && !where) void mem.remove('popupWhere').catch(() => {});
+  // Only the toolbar popup itself (no address parameters) takes the card's request, and only once.
+  const toolbar = !location.search;
+  if (toolbar && m.unlockFor) void mem.remove('unlockFor').catch(() => {});
+  const asked = new URLSearchParams(location.search).has('unlock') || (toolbar && !!m.unlockFor && Date.now() - m.unlockFor < UNLOCK_FOR_MS);
   return {
     view: !l.account ? 'firstrun' : unlocked ? 'main' : 'unlock',
     account: l.account ?? null,
@@ -97,6 +106,7 @@ export async function boot(): Promise<Boot> {
     listFolder: l.listFolder ?? 'all',
     listType: l.listType ?? 0,
     where,
+    unlockOnly: asked && !unlocked && !!l.account,
   };
 }
 

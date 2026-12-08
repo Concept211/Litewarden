@@ -459,8 +459,9 @@ test('saving while locked: "Unlock to save", unlock, then save', async ({ ctx, p
   await expect(f.locator('.p-body')).toContainText('Litewarden is locked');
   await shot(p, 'inpage-locked-light', 1);
   await p.waitForTimeout(300);
-  // "Unlock to save" opens the toolbar popup (chrome.action.openPopup). Headless Chromium doesn't show the toolbar
-  // popup as a page, so the test unlocks in a popup page of its own, like a user who clicks the toolbar button.
+  // "Unlock to save" opens the toolbar popup (chrome.action.openPopup). Headless Chromium opens it out of
+  // Playwright's sight, so the test unlocks in a popup page of its own, like a user who clicks the toolbar button.
+  // (That the popup a card asked for closes once unlocked is the next test.)
   await f.locator('.p-acts .btn:not(.sec)').click();
   const u = await popup(p);
   watchErrors(u, errors);
@@ -468,7 +469,6 @@ test('saving while locked: "Unlock to save", unlock, then save', async ({ ctx, p
   await u.keyboard.press('Enter');
   await u.waitForSelector('#q', { timeout: 30_000 });
   await u.close();
-  // In real use the pop-out (opened when Chrome can't show the toolbar popup) closes once you're done with it.
   for (const x of ctx.pages()) if (x.url().includes('popout=1')) await x.close();
   await p.bringToFront();
   await expect(f.locator('.p-head b')).toContainText('Save login for locked.save-lw.test?', { timeout: 15_000 });
@@ -483,6 +483,51 @@ test('saving while locked: "Unlock to save", unlock, then save', async ({ ctx, p
   await expect(f2.locator('.conf')).toContainText('Login saved');
   await expect.poll(async () => (await serverLogins('locked.save-lw.test')).some((x) => x.username === `locked-${RUN}`)).toBe(true);
   await p.close();
+});
+
+test('the toolbar popup a card asked for closes once unlocked; one opened from the toolbar stays open', async ({ ctx, popup, sw, extId }) => {
+  const lockNow = async () => {
+    const s = await popup();
+    await s.click('button[aria-label="Lock"]');
+    await s.waitForSelector('#go');
+    await s.close();
+  };
+  // The toolbar popup itself has no address parameters; a card's "Unlock" marks the next one (chrome.action.openPopup).
+  const toolbar = async () => {
+    const u = await ctx.newPage();
+    await u.setViewportSize({ width: 380, height: 600 });
+    watchErrors(u, errors);
+    await u.goto(`chrome-extension://${extId}/popup.html`);
+    await u.fill('#pw', creds.main.password);
+    await u.keyboard.press('Enter');
+    return u;
+  };
+  await lockNow();
+  await (await sw()).evaluate(() => chrome.storage.session.set({ unlockFor: Date.now() }));
+  const asked = await toolbar();
+  await asked.waitForEvent('close', { timeout: 30_000 });
+  // The request is used up: the next popup is the user's own, and it shows the vault.
+  expect(await (await sw()).evaluate(async () => (await chrome.storage.session.get('unlockFor')).unlockFor ?? null)).toBeNull();
+  await lockNow();
+  const own = await toolbar();
+  await own.waitForSelector('#q', { timeout: 30_000 });
+  expect(own.isClosed()).toBe(false);
+  await own.close();
+  // When Chrome can't show the toolbar popup, the card gets a pop-out window instead, marked in its address.
+  await lockNow();
+  const out = await ctx.newPage();
+  watchErrors(out, errors);
+  await out.goto(`chrome-extension://${extId}/popup.html?popout=1&unlock=1`);
+  await out.fill('#pw', creds.main.password);
+  await out.keyboard.press('Enter');
+  await out.waitForEvent('close', { timeout: 30_000 });
+  // A stale request (the card's popup never opened) doesn't close a later one either.
+  await lockNow();
+  await (await sw()).evaluate(() => chrome.storage.session.set({ unlockFor: Date.now() - 60_000 }));
+  const later = await toolbar();
+  await later.waitForSelector('#q', { timeout: 30_000 });
+  expect(later.isClosed()).toBe(false);
+  await later.close();
 });
 
 test('never for this site while locked: no unlock needed, no more prompts there, Undo brings the card back', async ({ ctx, popup }) => {

@@ -419,14 +419,20 @@ export async function refreshAll() {
   await Promise.all(tabs.map((t) => (t.id != null ? chrome.tabs.sendMessage(t.id, { lw: 'refresh' } satisfies ToCs).catch(() => {}) : null)));
 }
 
+/**
+ * Opens the toolbar popup for an unlock asked for on the page ("Unlock" on a card, the menu's master password link).
+ * It closes once unlocked, so the card or menu that asked is in view again (see unlockFor).
+ */
 export async function openPopup() {
   try {
+    await mem.set({ unlockFor: Date.now() });
     // openPopup needs a focused browser window; it can also never settle (headless). Give it a second.
     await Promise.race([chrome.action.openPopup(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 1000))]);
   } catch {
-    // Not possible right now (no focused window): a pop-out window does the same job.
+    // Not possible right now (no focused window): a pop-out window does the same job, told so in its address.
+    await mem.remove('unlockFor');
     const { popoutBounds } = await local.get('popoutBounds');
-    await chrome.windows.create({ url: chrome.runtime.getURL('/popup.html?popout=1'), type: 'popup', focused: true, ...(popoutBounds ?? { width: 400, height: 660 }) });
+    await chrome.windows.create({ url: chrome.runtime.getURL('/popup.html?popout=1&unlock=1'), type: 'popup', focused: true, ...(popoutBounds ?? { width: 400, height: 660 }) });
   }
 }
 

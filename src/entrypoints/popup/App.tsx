@@ -87,7 +87,8 @@ export function App({ boot: initial }: { boot: Boot }) {
   };
   if (view === 'firstrun') return <FirstRun onDone={() => reload()} />;
   if (view === 'signin' && b.account) return <FirstRun again={b.account} onDone={() => reload('main')} />;
-  if (view === 'unlock') return <Unlock boot={b} onUnlocked={() => reload()} onLoggedOut={() => reload()} />;
+  // Opened by a card on the page only to unlock: close, so the card (now unlocked) is in view, not covered by the list.
+  if (view === 'unlock') return <Unlock boot={b} onUnlocked={() => (initial.unlockOnly ? window.close() : void reload())} onLoggedOut={() => reload()} />;
   if (view === 'settings') return SettingsView ? <SettingsView boot={b} page0={settings0.current} onPage={(page) => here({ settings: page })} onBack={() => reload('main')} onLoggedOut={() => reload()} /> : <Shell />;
   if (typeof view === 'object' && 'share' in view)
     return Share ? (
