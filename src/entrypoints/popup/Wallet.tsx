@@ -3,8 +3,8 @@
 // Also the master password box that items with Bitwarden's re-prompt show before their secrets.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Check, Copy, Eye, EyeOff, LockKeyhole, Sparkles, Timer } from 'lucide-preact';
-import type { FieldDraft } from '../../core/edit';
-import { addressProblem, guessNetwork, networkById, NETWORKS, normalizeSeed, OTHER_COLORS, seedWords, WALLET_FIELDS, walletOf, type Wallet, type WalletPart } from '../../core/wallet';
+import type { Draft, FieldDraft } from '../../core/edit';
+import { addressProblem, guessNetwork, networkById, NETWORKS, normalizeSeed, OTHER_COLORS, seedWords, WALLET_FIELDS, WALLET_PARTS, walletOf, type Wallet, type WalletPart } from '../../core/wallet';
 import { RemoteError, send } from '../../shared/messages';
 import { Busy, Coin } from '../../ui/bits';
 import { CopyBtn, EyeBtn, Kv, type CopyFn } from './ItemForms';
@@ -215,6 +215,27 @@ export function withPart(fields: FieldDraft[], part: WalletPart, value: string):
 
 /** The custom fields a new wallet starts with. */
 export const newWalletFields = (): FieldDraft[] => (['network', 'address', 'privateKey', 'seed'] as const).map((p) => ({ name: WALLET_FIELDS[p].name, value: '', type: WALLET_FIELDS[p].type }));
+
+/**
+ * A note's draft as a wallet. The fields it already has stay; the missing wallet fields are added, filled from the
+ * notes where they clearly hold an address, key or phrase. Like a new wallet, it asks for the master password.
+ */
+export function noteToWallet(d: Draft, chk: Checks | null): Draft {
+  const had = d.fields ?? [];
+  // With a key field at the end it always reads as a wallet, so this finds the parts the note has ("Network" alone too).
+  const at = walletOf([...had, { name: WALLET_FIELDS.privateKey.name, value: '', type: 1 }])!.at;
+  const missing = newWalletFields().filter((_, i) => (at[WALLET_PARTS[i]!] ?? had.length) === had.length);
+  let fields = [...missing, ...had];
+  const { rest, ...found } = chk?.walletInNotes(d.notes ?? '', walletOf(fields)?.address) ?? { rest: d.notes };
+  // When the notes and the note's own fields disagree, both stay as they were.
+  const own = walletOf(fields)!;
+  const clash = (Object.entries(found) as Array<[WalletPart, string]>).some(([p, v]) => own[p] && own[p] !== v);
+  if (!clash) for (const [p, v] of Object.entries(found)) fields = withPart(fields, p as WalletPart, v);
+  const w = walletOf(fields);
+  const g = w?.network ? null : guessNetwork({ address: w?.address, name: d.name });
+  if (g) fields = withPart(fields, 'network', networkById(g.id)!.name);
+  return { ...d, fields, notes: clash ? d.notes : rest || null, reprompt: 1 };
+}
 
 type Checks = typeof import('../../shared/walletcheck');
 const OTHER = '__other';

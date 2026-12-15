@@ -4,7 +4,7 @@
 // A failed save never loses the edit: the form stays open with an error that says what to do.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ArrowLeft, Copy, CornerDownLeft, ExternalLink, Eye, EyeOff, Plus, RefreshCw, ScanLine, Send, Trash2, TriangleAlert, WandSparkles, X } from 'lucide-preact';
+import { ArrowLeft, Copy, CornerDownLeft, ExternalLink, Eye, EyeOff, Plus, RefreshCw, ScanLine, Send, Trash2, TriangleAlert, Wallet as WalletIcon, WandSparkles, X } from 'lucide-preact';
 import { CipherType, type FullItem, type ListUri } from '../../core/vault';
 import { autoName, CARD_KEYS, IDENTITY_KEYS, type Draft } from '../../core/edit';
 import { generatePassword, strength, GEN_MAX, GEN_MIN, type GenOptions } from '../../core/generator';
@@ -12,7 +12,7 @@ import { secondsRemaining, totp } from '../../core/totp';
 import { iconDomain, launchUrl, parseLoose } from '../../core/uri';
 import { validateDraft } from '../../core/edit';
 import { CardForm, CardView, FieldsForm, FieldsView, IdentityForm, IdentityView, Kv, Switch } from './ItemForms';
-import { AddressCard, newWalletFields, RepromptBox, WalletForm, WalletSecrets } from './Wallet';
+import { AddressCard, newWalletFields, noteToWallet, RepromptBox, WalletForm, WalletSecrets } from './Wallet';
 import { datesToFix, extrasOf } from '../../core/identity';
 import { WALLET_KIND, walletOf, type Wallet } from '../../core/wallet';
 import { RemoteError, send, type Folder, type ItemDetail } from '../../shared/messages';
@@ -258,6 +258,15 @@ export function ItemView({
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The note in the editor becomes a wallet. Nothing is saved until Save, so X still brings the note back. */
+  async function makeWallet() {
+    const chk = await import('../../shared/walletcheck').catch(() => null);
+    setDraft((d) => d && noteToWallet(d, chk));
+    bodyRef.current?.scrollTo({ top: 0 });
+    setTimeout(() => document.getElementById('f-address')?.focus(), 0);
+    show('Now a wallet. Check the boxes, then Save.');
   }
 
   async function trash() {
@@ -631,6 +640,12 @@ export function ItemView({
               </span>
               {nameErr && <span class="f-msg">{nameErr}</span>}
             </label>
+          )}
+          {!isNew && !draftWallet && draft.type === CipherType.SecureNote && (
+            <button type="button" class="btn ghost add" onClick={() => void makeWallet()}>
+              <WalletIcon />
+              Turn into a wallet
+            </button>
           )}
           {l && (
             <>

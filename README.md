@@ -96,6 +96,8 @@ on self-hosted servers. Litewarden is a smaller client that does the everyday th
     the wallet's name and shown with its logo. A 0x address works on many networks, so you can change it.
   - Your computer checks that a 0x private key belongs to the address and that the seed phrase's words are on the
     standard BIP39 list. Nothing is looked up online.
+  - A plain note becomes a wallet with "Turn into a wallet" in its editor. An address, key or seed phrase written in
+    the note moves to its own box when it's clear which is which.
   - The address is one click to copy, from the list or the wallet's page. The key and the phrase stay hidden behind
     your master password, and they're never filled into web pages.
 - **Master password re-prompt.** Items with Bitwarden's "Master password re-prompt" on (new wallets have it on) ask

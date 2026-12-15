@@ -283,6 +283,79 @@ test('a note with a street "Address" field stays a note; the edit form keeps oth
   await expect(p.locator('.addr-card .tile.coin img')).toHaveAttribute('src', '/coins/bitcoin.svg');
 });
 
+test('a plain note turns into a wallet: boxes filled from its notes, X brings the note back, Save keeps the same item', async ({ popup }) => {
+  const name = `${RUN} HL: Joint`;
+  const notes = `Joint account with Sam\n\nAddress: ${ADDR}\nPrivate key:\n${KEY}\n\nSeed phrase: ${SEED}`;
+  await createItems([
+    { type: 2, name, secureNote: { type: 0 }, notes },
+    { type: 2, name: `${RUN} Empty note`, secureNote: { type: 0 } },
+  ]);
+  const p = await open(popup);
+  await p.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }));
+  const [before] = await serverItems(name);
+  await p.fill('#q', name);
+  const row = p.locator('.row', { hasText: name });
+  await expect(row.locator('.un')).toHaveText('Note');
+  await row.click();
+  await p.click('.hdr .btn.sec:has-text("Edit")');
+  await expect(p.locator('.hdr h1')).toHaveText('Edit note');
+  const turn = p.locator('button:has-text("Turn into a wallet")');
+  await shot(p, 'note-to-wallet-before-light', 2);
+
+  // Changed your mind: nothing was saved, the note is as it was.
+  await turn.click();
+  await expect(p.locator('.hdr h1')).toHaveText('Edit wallet');
+  await p.click('button[aria-label="Cancel"]');
+  await p.click('.sheet button:has-text("Discard")');
+  await expect(p.locator('.addr-card')).toHaveCount(0);
+  await expect(p.locator('.body')).toContainText('Joint account with Sam');
+  await p.click('.hdr .btn.sec:has-text("Edit")');
+  await expect(p.locator('.hdr h1')).toHaveText('Edit note');
+  await expect(p.locator('#f-notes')).toHaveValue(notes);
+
+  await turn.click();
+  await expect(turn).toHaveCount(0);
+  await expect(p.locator('#f-address')).toHaveValue(ADDR);
+  await expect(p.locator('#f-network')).toHaveValue('hyperliquid');
+  await expect(p.locator('#f-key')).toHaveValue(KEY);
+  await expect(p.locator('#f-seed')).toHaveValue(SEED);
+  await expect(p.locator('.f-hint.ok').first()).toHaveText('Matches the address');
+  await expect(p.locator('#f-notes')).toHaveValue('Joint account with Sam');
+  await expect(p.locator('.swrow input[role=switch]')).toBeChecked();
+  await expect(p.locator('#toast')).toContainText('Now a wallet');
+  await shot(p, 'note-to-wallet-after-light', 2);
+  await p.click('.hdr button[type=submit]');
+  await expect(p.locator('#toast')).toContainText('Saved to');
+  await expect(p.locator('.addr-card .a')).toHaveText(ADDR);
+  await shot(p, 'note-to-wallet-saved-light', 2);
+
+  // The same item on the server, not a copy.
+  const after = await serverItems(name);
+  expect(after).toHaveLength(1);
+  expect(after[0]).toMatchObject({ id: before!.id, type: 2, notes: 'Joint account with Sam' });
+  expect(after[0]!.fields).toEqual([
+    { name: 'Network', value: 'Hyperliquid', type: 0, linkedId: null },
+    { name: 'Public address', value: ADDR, type: 0, linkedId: null },
+    { name: 'Private key', value: KEY, type: 1, linkedId: null },
+    { name: 'Seed phrase', value: SEED, type: 1, linkedId: null },
+  ]);
+  await p.keyboard.press('Escape');
+  await p.fill('#q', name);
+  await expect(row.locator('.un')).toContainText('Hyperliquid · 0x2c75…5c23');
+
+  // Nothing in the note: empty boxes to fill in, and it's a wallet once saved.
+  await p.fill('#q', `${RUN} Empty note`);
+  await p.locator('.row', { hasText: `${RUN} Empty note` }).click();
+  await p.click('.hdr .btn.sec:has-text("Edit")');
+  await turn.click();
+  await expect(p.locator('#f-address')).toBeFocused();
+  await expect(p.locator('#f-address')).toHaveValue('');
+  await p.fill('#f-address', ADDR);
+  await expect(p.locator('#f-network')).toHaveValue('ethereum');
+  await p.click('.hdr button[type=submit]');
+  await expect(p.locator('.addr-card .t')).toHaveText('Ethereum');
+});
+
 test('re-prompt on an identity: birth date and the passport details stay with the worker until the master password', async ({ popup }) => {
   const name = `${RUN} Reprompt identity`;
   const fields = [

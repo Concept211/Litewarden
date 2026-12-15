@@ -121,7 +121,7 @@ export function networkOfAddress(a: string): string | null {
 
 // Words in a wallet's name or site that point to a network. Checked in order.
 const HINTS: Array<[RegExp, string]> = [
-  [/\b(hyperliquid|hyperevm|hype)\b/, 'hyperliquid'],
+  [/\b(hyperliquid|hyperevm|hype|hl)\b/, 'hyperliquid'],
   [/\b(arbitrum|arb)\b/, 'arbitrum'],
   [/\b(bnb|binance|bsc)\b/, 'bnb'],
   [/\b(polygon|matic)\b/, 'polygon'],
