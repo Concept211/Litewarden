@@ -3,6 +3,7 @@
 // passport's and driver's license's issuer and expiry. Saved as named custom fields on the identity (like wallets
 // on notes), so the official apps show them as ordinary fields. Fields made by hand ("DOB", "Birthday") count too.
 // Dates are saved as YYYY-MM-DD; the popup shows and takes them as MM/DD/YYYY.
+import { currentLang, t } from '../shared/i18n';
 
 export type Extra = 'dob' | 'gender' | 'jobTitle' | 'suffix' | 'nationality' | 'passportCountry' | 'passportExpiry' | 'licenseState' | 'licenseExpiry';
 
@@ -101,21 +102,23 @@ export function maskDate(typed: string): string {
 
 /** What's wrong with a typed date, or null when it's fine (or empty). `past`: a birth date can't be in the future. */
 export function dateProblem(typed: string, past: boolean, today = new Date()): string | null {
-  const t = typed.trim();
-  if (!t) return null;
-  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t) ?? /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
-  if (!m) return 'Type it as MM/DD/YYYY.';
-  const iso = /^\d{4}-/.test(t);
+  const raw = typed.trim();
+  if (!raw) return null;
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(raw) ?? /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  if (!m) return t('Type it as MM/DD/YYYY.');
+  const iso = /^\d{4}-/.test(raw);
   const [y, mo, d] = iso ? [+m[1]!, +m[2]!, +m[3]!] : [+m[3]!, +m[1]!, +m[2]!];
-  if (mo < 1 || mo > 12) return 'The month goes from 01 to 12.';
+  if (mo < 1 || mo > 12) return t('The month goes from 01 to 12.');
   if (d < 1 || d > daysIn(y, mo)) {
-    const name = new Date(Date.UTC(2000, mo - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
-    return `${name} has ${daysIn(y, mo) === 29 ? '29 days at most' : `${daysIn(y, mo)} days`}.`;
+    const month = currentLang() === 'zh' ? `${mo} 月` : new Date(Date.UTC(2000, mo - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+    return daysIn(y, mo) === 29
+      ? t('{month} has {n} days at most.', { month, n: 29 })
+      : t('{month} has {n} days.', { month, n: daysIn(y, mo) });
   }
   if (past) {
     const now = isoDate({ y: today.getFullYear(), m: today.getMonth() + 1, d: today.getDate() });
-    if (isoDate({ y, m: mo, d }) > now) return "That's in the future.";
-    if (y < today.getFullYear() - 130) return 'Check the year.';
+    if (isoDate({ y, m: mo, d }) > now) return t("That's in the future.");
+    if (y < today.getFullYear() - 130) return t('Check the year.');
   }
   return null;
 }
@@ -137,14 +140,14 @@ export function monthsUntil(p: Ymd, today = new Date()): number {
 export function docLine(issuer: string | undefined, expiry: string | undefined, warnMonths: number, today = new Date()): { text: string; tone: '' | 'soon' | 'gone' } | null {
   const p = readDate(expiry);
   if (!issuer && !expiry) return null;
-  if (!p) return { text: [issuer, expiry && `expires ${expiry}`].filter(Boolean).join(' · '), tone: '' };
+  if (!p) return { text: [issuer, expiry && t('expires {date}', { date: expiry })].filter(Boolean).join(' · '), tone: '' };
   const left = monthsUntil(p, today);
-  if (left < 0) return { text: [issuer, `Expired ${longDate(p, true)}`].filter(Boolean).join(' · '), tone: 'gone' };
+  if (left < 0) return { text: [issuer, t('Expired {date}', { date: longDate(p, true) })].filter(Boolean).join(' · '), tone: 'gone' };
   if (left < warnMonths) {
-    const when = left === 0 ? 'Expires in under a month' : `Expires in ${left} month${left === 1 ? '' : 's'}`;
+    const when = left === 0 ? t('Expires in under a month') : t('Expires in {n} month{plural}', { n: left, plural: left === 1 ? '' : 's' });
     return { text: [issuer, `${when} (${longDate(p, true)})`].filter(Boolean).join(' · '), tone: 'soon' };
   }
-  return { text: [issuer, `expires ${longDate(p, true)}`].filter(Boolean).join(' · '), tone: '' };
+  return { text: [issuer, t('expires {date}', { date: longDate(p, true) })].filter(Boolean).join(' · '), tone: '' };
 }
 
 /**
@@ -157,8 +160,8 @@ export function datesToFix(fields: readonly Field[] | null | undefined, saved: r
   for (const [part, what] of [['dob', 'date of birth'], ['passportExpiry', 'passport expiry'], ['licenseExpiry', 'license expiry']] as const) {
     const v = now[part];
     if (!v || v === before[part] || !/^[\d/.-]+$/.test(v)) continue;
-    const why = dateProblem(v, part === 'dob', today) ?? (readDate(v) ? null : 'Type it as MM/DD/YYYY.');
-    if (why) return `Check the ${what}. ${why}`;
+    const why = dateProblem(v, part === 'dob', today) ?? (readDate(v) ? null : t('Type it as MM/DD/YYYY.'));
+    if (why) return t('Check the {what}. {why}', { what: t(what), why });
   }
   return null;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Save / update-password prompt (variant C: a card next to the form; a slim bar when the card fits nowhere).
 // Never blocks the page: it sits in its own frame, covers nothing, and goes away with Esc or "Not now".
+import { t, setLang } from '../../shared/i18n';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import '@fontsource/hanken-grotesk/latin-500.css';
@@ -33,6 +34,7 @@ function Prompt() {
 
   const take = (x: PromptData) => {
     applyFrameTheme(x.theme);
+    setLang(x.lang);
     if (x.server) void initIcons(x.server);
     setD(x);
     setUser(x.username);
@@ -91,11 +93,11 @@ function Prompt() {
 
   const upd = d.kind === 'update';
   const locked = d.kind === 'locked';
-  const title = upd ? `Update password for ${d.username || 'this login'}?` : `Save login for ${d.site}?`;
+  const title = upd ? t('Update password for {who}?', { who: d.username || t('this login') }) : t('Save login for {site}?', { site: d.site });
   const site = <Site host={d.site} />;
-  const heading = upd ? title : <>Save login for {site}?</>;
+  const heading = upd ? title : <>{t("Save login for")} {site}?</>;
   const X_ = (
-    <button class="ib x" aria-label="Not now" title="Not now (Esc)" onClick={(e) => void act('notnow', e)}>
+    <button class="ib x" aria-label={t("Not now")} title={t("Not now (Esc)")} onClick={(e) => void act('notnow', e)}>
       <X />
     </button>
   );
@@ -107,12 +109,11 @@ function Prompt() {
         <div class="conf" role="status">
           <span class={`ok-dot${never ? ' off' : ''}`}>{never ? <BellOff /> : <Check />}</span>
           <div class="t">
-            <b>{never ? <>Won't ask on {site}</> : upd ? 'Password updated' : 'Login saved'}</b>
-            <span>{never ? 'Change it in Settings, Autofill.' : <>{upd ? d.username : d.username || 'No username'} on {site}</>}</span>
+            <b>{never ? <>{t("Won't ask on")} {site}</> : upd ? t('Password updated') : t('Login saved')}</b>
+            <span>{never ? t('Change it in Settings, Autofill.') : <>{upd ? d.username : d.username || t('No username')}  {t("on")} {site}</>}</span>
           </div>
           <button class="btn ghost" onClick={(e) => void act('undo', e)}>
-            Undo
-          </button>
+            {t("Undo")}</button>
           {X_}
         </div>
         {err && <p class="p-err">{err}</p>}
@@ -120,7 +121,7 @@ function Prompt() {
     );
   }
 
-  const primary = locked ? 'Unlock to save' : upd ? 'Update' : 'Save';
+  const primary = locked ? t('Unlock to save') : upd ? t('Update') : t('Save');
   const primaryAct: Act = locked ? 'unlock' : 'save';
 
   if (bar)
@@ -130,7 +131,7 @@ function Prompt() {
           <Keep />
           <div class="t">
             <b>{heading}</b>
-            <span>{locked ? 'Litewarden is locked' : upd ? 'The password you just used is new' : `${d.username || 'No username'} · ••••••••••`}</span>
+            <span>{locked ? t('Litewarden is locked') : upd ? t('The password you just used is new') : `${d.username || t('No username')} · ••••••••••`}</span>
           </div>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>
             {primary}
@@ -151,20 +152,20 @@ function Prompt() {
           </b>
           {X_}
         </div>
-        {blocked && <div class="blocked">Part of this card is hidden by the page, so clicks are ignored.</div>}
+        {blocked && <div class="blocked">{t("Part of this card is hidden by the page, so clicks are ignored.")}</div>}
         <div class="p-body">
           {locked ? (
-            <p class="p-text">Litewarden is locked. Unlock it to save {d.username ? <b>{d.username}</b> : 'this login'} for {site}.</p>
+            <p class="p-text">{t("Litewarden is locked. Unlock it to save")} {d.username ? <b>{d.username}</b> : t('this login')}  {t("for")} {site}.</p>
           ) : upd ? (
             <div class="diff">
               <div>
-                <small>Saved</small>
+                <small>{t("Saved")}</small>
                 <span class="mono">••••••••••</span>
               </div>
               <div>
-                <small>New</small>
+                <small>{t("New")}</small>
                 <span class="mono">{reveal ? pw : '•'.repeat(Math.min(16, pw.length))}</span>
-                <button class="ib" aria-label={reveal ? 'Hide new password' : 'Show new password'} onClick={() => setReveal(!reveal)}>
+                <button class="ib" aria-label={reveal ? t('Hide new password') : t('Show new password')} onClick={() => setReveal(!reveal)}>
                   {reveal ? <EyeOff /> : <Eye />}
                 </button>
               </div>
@@ -172,25 +173,25 @@ function Prompt() {
           ) : (
             <>
               <label class="field">
-                <span class="l">Username</span>
+                <span class="l">{t("Username")}</span>
                 <span class="inp">
-                  <input value={user} spellcheck={false} aria-label="Username" onInput={(e) => setUser((e.currentTarget as HTMLInputElement).value)} />
+                  <input value={user} spellcheck={false} aria-label={t("Username")} onInput={(e) => setUser((e.currentTarget as HTMLInputElement).value)} />
                 </span>
               </label>
               <label class="field">
-                <span class="l">Password</span>
+                <span class="l">{t("Password")}</span>
                 <span class="inp">
-                  <input class="mono" {...({ type: reveal ? 'text' : 'password' } as { type: 'password' })} value={pw} aria-label="Password" onInput={(e) => setPw((e.currentTarget as HTMLInputElement).value)} />
-                  <button type="button" class="ib" aria-label={reveal ? 'Hide password' : 'Show password'} onClick={() => setReveal(!reveal)}>
+                  <input class="mono" {...({ type: reveal ? 'text' : 'password' } as { type: 'password' })} value={pw} aria-label={t("Password")} onInput={(e) => setPw((e.currentTarget as HTMLInputElement).value)} />
+                  <button type="button" class="ib" aria-label={reveal ? t('Hide password') : t('Show password')} onClick={() => setReveal(!reveal)}>
                     {reveal ? <EyeOff /> : <Eye />}
                   </button>
                 </span>
               </label>
               {d.folders.length > 0 && (
                 <label class="field">
-                  <span class="l">Folder</span>
-                  <select class="sel full" aria-label="Folder" value={folder} onChange={(e) => setFolder((e.currentTarget as HTMLSelectElement).value)}>
-                    <option value="">No folder</option>
+                  <span class="l">{t("Folder")}</span>
+                  <select class="sel full" aria-label={t("Folder")} value={folder} onChange={(e) => setFolder((e.currentTarget as HTMLSelectElement).value)}>
+                    <option value="">{t("No folder")}</option>
                     {d.folders.map((f) => (
                       <option value={f.id}>{f.name}</option>
                     ))}
@@ -203,13 +204,11 @@ function Prompt() {
         </div>
         <div class="p-acts">
           <button class="never" onClick={(e) => void act('never', e)}>
-            Never for this site
-          </button>
+            {t("Never for this site")}</button>
           <button class="btn sec" onClick={(e) => void act('notnow', e)}>
-            Not now
-          </button>
+            {t("Not now")}</button>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>
-            {busy === primaryAct ? <span class="spinner" /> : locked ? 'Unlock' : primary}
+            {busy === primaryAct ? <span class="spinner" /> : locked ? t('Unlock') : primary}
           </button>
         </div>
       </div>

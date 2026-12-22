@@ -2,6 +2,7 @@
 // The in-page menu: an extension page framed next to a login field (or a card or address field). Type to filter,
 // arrows and Enter fill, Esc closes. Locked, it takes the PIN itself; the master password stays in the toolbar popup.
 // The page can't read or script it; clicks only count while it's fully visible (useGuard).
+import { t, setLang } from '../../shared/i18n';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import '@fontsource/hanken-grotesk/latin-500.css';
@@ -26,11 +27,11 @@ import { applyFrameTheme, useAutoSize, useGuard, useHash } from '../../ui/frame'
 
 const ago = (at: number) => {
   const m = Math.floor((Date.now() - at) / 60_000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  if (m < 1440) return `${Math.floor(m / 60)} hr ago`;
+  if (m < 1) return t('just now');
+  if (m < 60) return t('{n} min ago', { n: m });
+  if (m < 1440) return t('{n} hr ago', { n: Math.floor(m / 60) });
   const d = Math.floor(m / 1440);
-  return `${d} ${d === 1 ? 'day' : 'days'} ago`;
+  return t('{n} day{plural} ago', { n: d, plural: d === 1 ? '' : 's' });
 };
 
 function Menu() {
@@ -69,6 +70,7 @@ function Menu() {
     try {
       const d = await send('menuData', { token });
       applyFrameTheme(d.theme);
+      setLang(d.lang);
       if (d.server) await initIcons(d.server);
       setData(d);
       if (d.gen) setGen((g) => g ?? d.gen!.options);
@@ -149,8 +151,8 @@ function Menu() {
   }
 
   function filledNew(n: number) {
-    if (!n) return setMsg('The password box is no longer on the page, so nothing was filled.');
-    setDone({ title: 'New password filled', line: n > 1 ? `In ${n} boxes. Submit the form to save it.` : 'Submit the form to save it.' });
+    if (!n) return setMsg(t('The password box is no longer on the page, so nothing was filled.'));
+    setDone({ title: t('New password filled'), line: n > 1 ? t('In {n} boxes. Submit the form to save it.', { n }) : t('Submit the form to save it.') });
     setTimeout(close, 1400);
   }
 
@@ -216,9 +218,14 @@ function Menu() {
     if (r.outcome === 'confirm-site') setConfirm(id);
     else if (r.outcome === 'confirm-frame' && r.frameOrigins?.length) setFrameAsk({ id, origins: r.frameOrigins });
     else if (r.outcome === 'no-fields')
-      setMsg(offer === 'login' ? 'No login fields found here. Use "Wrong fields?" to point at them.' : `No ${offer === 'card' ? 'card' : 'address'} fields found here to fill.`);
-    else if (r.outcome === 'blocked-page') setMsg("Litewarden can't fill on this page.");
-    else if (r.outcome === 'reprompt') setMsg(`This ${offer === 'login' ? 'login' : offer === 'card' ? 'card' : 'address'} asks for your master password. Open Litewarden from the toolbar, open the item and type it there, then fill again.`);
+      setMsg(offer === 'login' ? t('No login fields found here. Use "Wrong fields?" to point at them.') : t('No {type} fields found here to fill.', { type: t(offer === 'card' ? 'card' : 'address') }));
+    else if (r.outcome === 'blocked-page') setMsg(t("Litewarden can't fill on this page."));
+    else if (r.outcome === 'reprompt')
+      setMsg(
+        t('This {type} asks for your master password. Open Litewarden from the toolbar, open the item and type it there, then fill again.', {
+          type: t(offer === 'login' ? 'login' : offer === 'card' ? 'card' : 'address'),
+        }),
+      );
   }
 
   async function fill(id: string, force: boolean, ev: { isTrusted: boolean; type: string }) {
@@ -242,7 +249,7 @@ function Menu() {
     try {
       const r = await send('menuFill', { token, id: it.id, stay: true });
       if (r.outcome !== 'filled') return outcome(r, it.id);
-      setDone({ title: 'Unlocked and filled', line: `${it.type === 1 ? (it.username ?? it.name) : it.name} on ${site}` });
+      setDone({ title: t('Unlocked and filled'), line: t('{who} on {site}', { who: it.type === 1 ? (it.username ?? it.name) : it.name, site }) });
       setTimeout(close, 1400);
     } catch (e) {
       setMsg((e as RemoteError).message);
@@ -288,7 +295,7 @@ function Menu() {
     <div class="m-foot">
       {showGen && data?.gen?.kind === 'signin' ? (
         <span class="sp">
-          <button onClick={(e) => can(e) && setGenAsked(false)}>Back to logins</button>
+          <button onClick={(e) => can(e) && setGenAsked(false)}>{t("Back to logins")}</button>
         </span>
       ) : data?.status === 'unlocked' && data.gen && !showGen ? (
         <span class="sp">
@@ -299,14 +306,13 @@ function Menu() {
               setGenAsked(true);
             }}
           >
-            Generate password
-          </button>
+            {t("Generate password")}</button>
         </span>
       ) : (
-        <span class="sp">Esc to close</span>
+        <span class="sp">{t("Esc to close")}</span>
       )}
-      <button onClick={(e) => can(e) && void send('surfaceAct', { token, act: 'teach' })}>Wrong fields?</button>
-      <button onClick={(e) => can(e) && void send('surfaceAct', { token, act: 'hide' })}>Hide here</button>
+      <button onClick={(e) => can(e) && void send('surfaceAct', { token, act: 'teach' })}>{t("Wrong fields?")}</button>
+      <button onClick={(e) => can(e) && void send('surfaceAct', { token, act: 'hide' })}>{t("Hide here")}</button>
     </div>
   );
   if (!data)
@@ -316,8 +322,8 @@ function Menu() {
           <>
             <div class="m-msg">{msg}</div>
             <div class="m-foot">
-              <span class="sp">Esc to close</span>
-              <button onClick={close}>Close</button>
+              <span class="sp">{t("Esc to close")}</span>
+              <button onClick={close}>{t("Close")}</button>
             </div>
           </>
         )}
@@ -342,12 +348,12 @@ function Menu() {
   const missedRow = data.missed && !genTune && (
     <div class="m-missed">
       <div>
-        <b>Generated here {ago(data.missed.at)}</b>
-        <span>Not saved as a login</span>
+        <b>{t("Generated here")} {ago(data.missed.at)}</b>
+        <span>{t("Not saved as a login")}</span>
       </div>
-      <button onClick={(e) => void missedAct('fill', e)}>Fill</button>
-      <button onClick={(e) => void missedAct('save', e)}>Save</button>
-      <button class="ib" aria-label="Forget this password" title="Forget this password" onClick={(e) => void missedAct('forget', e)}>
+      <button onClick={(e) => void missedAct('fill', e)}>{t("Fill")}</button>
+      <button onClick={(e) => void missedAct('save', e)}>{t("Save")}</button>
+      <button class="ib" aria-label={t("Forget this password")} title={t("Forget this password")} onClick={(e) => void missedAct('forget', e)}>
         <X />
       </button>
     </div>
@@ -357,17 +363,17 @@ function Menu() {
     const boxes = data.gen!.boxes;
     return (
       <div class="menu" ref={root}>
-        {blocked && <div class="blocked">Part of this menu is hidden by the page, so clicks are ignored.</div>}
+        {blocked && <div class="blocked">{t("Part of this menu is hidden by the page, so clicks are ignored.")}</div>}
         <div class="m-gen">
           <button ref={fillBtn} class="m-use" onClick={(e) => void fillGenerated(e)}>
-            <b>Use this new password</b>
+            <b>{t("Use this new password")}</b>
             <span data-pw>{genPw}</span>
           </button>
           <div class="m-tools">
-            <button class={`ib${genTune ? ' on' : ''}`} aria-label="Options" title="Options" aria-expanded={genTune} onClick={() => setGenTune(!genTune)}>
+            <button class={`ib${genTune ? ' on' : ''}`} aria-label={t("Options")} title={t("Options")} aria-expanded={genTune} onClick={() => setGenTune(!genTune)}>
               <SlidersHorizontal />
             </button>
-            <button class="ib" aria-label="Another one" title="Another one" onClick={() => setGenPw(generatePassword({ ...gen, length: len }))}>
+            <button class="ib" aria-label={t("Another one")} title={t("Another one")} onClick={() => setGenPw(generatePassword({ ...gen, length: len }))}>
               <RefreshCw />
             </button>
           </div>
@@ -375,34 +381,34 @@ function Menu() {
         {genTune ? (
           <div class="m-opts">
             <div class="r">
-              <span>Length</span>
+              <span>{t("Length")}</span>
               <span class="m-step">
-                <button aria-label="Shorter" disabled={len <= Math.max(data.gen!.min ?? GEN_MIN, GEN_MIN)} onClick={() => tune({ length: len - 1 })}>
+                <button aria-label={t("Shorter")} disabled={len <= Math.max(data.gen!.min ?? GEN_MIN, GEN_MIN)} onClick={() => tune({ length: len - 1 })}>
                   −
                 </button>
                 <span data-len>{len}</span>
-                <button aria-label="Longer" disabled={len >= Math.min(data.gen!.max ?? GEN_MAX, GEN_MAX)} onClick={() => tune({ length: len + 1 })}>
+                <button aria-label={t("Longer")} disabled={len >= Math.min(data.gen!.max ?? GEN_MAX, GEN_MAX)} onClick={() => tune({ length: len + 1 })}>
                   +
                 </button>
               </span>
             </div>
             <div class="r">
-              <span>Symbols</span>
+              <span>{t("Symbols")}</span>
               <label class="sw">
-                <input type="checkbox" role="switch" aria-label="Symbols" checked={gen.symbols} onChange={(e) => tune({ symbols: (e.currentTarget as HTMLInputElement).checked })} />
+                <input type="checkbox" role="switch" aria-label={t("Symbols")} checked={gen.symbols} onChange={(e) => tune({ symbols: (e.currentTarget as HTMLInputElement).checked })} />
                 <i />
               </label>
             </div>
             <div class="r">
-              <span>Numbers</span>
+              <span>{t("Numbers")}</span>
               <label class="sw">
-                <input type="checkbox" role="switch" aria-label="Numbers" checked={gen.digits} onChange={(e) => tune({ digits: (e.currentTarget as HTMLInputElement).checked })} />
+                <input type="checkbox" role="switch" aria-label={t("Numbers")} checked={gen.digits} onChange={(e) => tune({ digits: (e.currentTarget as HTMLInputElement).checked })} />
                 <i />
               </label>
             </div>
           </div>
         ) : (
-          !data.missed && <div class="m-note">{boxes === 1 ? 'Fills this box.' : boxes === 2 ? 'Fills both boxes.' : `Fills all ${boxes} boxes.`} Litewarden offers to save it when you submit.</div>
+          !data.missed && <div class="m-note">{boxes === 1 ? t('Fills this box.') : boxes === 2 ? t('Fills both boxes.') : t('Fills all {n} boxes.', { n: boxes })}  {t("Litewarden offers to save it when you submit.")}</div>
         )}
         {missedRow}
         {msg && <div class="m-msg">{msg}</div>}
@@ -415,19 +421,19 @@ function Menu() {
   if (askId) {
     const it = data.items.find((i) => i.id === askId);
     const hosts = frameAsk?.origins.map((o) => o.replace(/^https?:\/\//, '')) ?? [];
-    const from = hosts.length > 2 ? `${hosts.slice(0, 2).join(', ')} and ${hosts.length - 2} more` : hosts.join(' and ');
+    const from = hosts.length > 2 ? t('{list} and {n} more', { list: hosts.slice(0, 2).join(', '), n: hosts.length - 2 }) : hosts.join(t(' & '));
     return (
       <div class="menu" ref={root}>
-        {blocked && <div class="blocked">Part of this menu is hidden by the page, so clicks are ignored.</div>}
+        {blocked && <div class="blocked">{t("Part of this menu is hidden by the page, so clicks are ignored.")}</div>}
         <div class="m-ask" role="alertdialog" aria-labelledby="m-ask-t" aria-describedby="m-ask-d">
-          <b id="m-ask-t">Fill {it?.name ?? (frameAsk ? `this ${data.offer === 'card' ? 'card' : 'address'}` : 'this login')}?</b>
+          <b id="m-ask-t">{t("Fill")} {it?.name ?? (frameAsk ? t('this {type}', { type: t(data.offer === 'card' ? 'card' : 'address') }) : t('this login'))}?</b>
           <p id="m-ask-d">
             {frameAsk ? (
               <>
-                The {data.offer === 'card' ? 'card' : 'address'} boxes are in frames from <span class="h">{from}</span>, not {data.site}.
+                {t('The {type} boxes are in frames from', { type: t(data.offer === 'card' ? 'card' : 'address') })} <span class="h">{from}</span>{t(", not")} {data.site}.
               </>
             ) : (
-              <>This login is saved for another site, not {data.site}.</>
+              <>{t("This login is saved for another site, not")} {data.site}.</>
             )}
           </p>
           <div class="m-ask-acts">
@@ -439,10 +445,9 @@ function Menu() {
                 setConfirm(null);
               }}
             >
-              Back
-            </button>
+              {t("Back")}</button>
             <button ref={fillBtn} class="btn" onClick={(e) => void fill(askId, true, e)}>
-              {frameAsk ? 'Fill' : 'Fill anyway'}
+              {frameAsk ? t('Fill') : t('Fill anyway')}
             </button>
           </div>
         </div>
@@ -454,26 +459,25 @@ function Menu() {
     <div class="menu" ref={root}>
       <label class="m-top">
         <Keep />
-        <input ref={input} placeholder={locked ? 'Litewarden is locked' : data.offer === 'login' ? `Filter ${data.site}` : w.filter} aria-label={w.filter} value={q} disabled={locked} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
+        <input ref={input} placeholder={locked ? t('Litewarden is locked') : data.offer === 'login' ? t('Filter {site}', { site: data.site }) : t(w.filter)} aria-label={data.offer === 'login' ? t('Filter {site}', { site: data.site }) : t(w.filter)} value={q} disabled={locked} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
       </label>
-      {blocked && <div class="blocked">Part of this menu is hidden by the page, so clicks are ignored.</div>}
+      {blocked && <div class="blocked">{t("Part of this menu is hidden by the page, so clicks are ignored.")}</div>}
       {locked && data.pin ? (
         <div class={`m-msg m-pin${pinErr ? ' err' : ''}`}>
-          <b>Type your PIN to unlock</b>
-          <CodeBoxes cls="pin" mask label="PIN" value={pin} onChange={(v) => (setPin(v), setPinErr(null))} autoFocus disabled={busy} onComplete={(v) => void pinUnlock(v)} />
+          <b>{t("Type your PIN to unlock")}</b>
+          <CodeBoxes cls="pin" mask label={t("PIN")} value={pin} onChange={(v) => (setPin(v), setPinErr(null))} autoFocus disabled={busy} onComplete={(v) => void pinUnlock(v)} />
           {pinErr && (
             <span class="m-err" role="alert">
               {pinErr}
             </span>
           )}
           <button class="m-link" onClick={(e) => can(e) && unlock()}>
-            or use the master password
-          </button>
+            {t("or use the master password")}</button>
         </div>
       ) : locked ? (
         <div class="m-msg">
-          <b>Litewarden is locked</b>
-          {data.gen?.kind === 'new' ? 'Unlock it to generate a password here.' : `Unlock it to fill ${w.what} here.`}
+          <b>{t("Litewarden is locked")}</b>
+          {data.gen?.kind === 'new' ? t('Unlock it to generate a password here.') : t('Unlock it to fill {what} here.', { what: t(w.what) })}
           {pinErr && (
             <span class="m-err" role="alert">
               {pinErr}
@@ -482,14 +486,13 @@ function Menu() {
           <br />
           <span class="m-unlock">
             <button ref={unlockBtn} class="btn" onClick={(e) => can(e) && unlock()}>
-              Unlock
-            </button>
-            or press <kbd>Enter</kbd>
+              {t("Unlock")}</button>
+            {t("or press")}<kbd>{t("Enter")}</kbd>
           </span>
         </div>
       ) : (
-        <div id="mlist" data-scroll role="listbox" aria-label={data.offer === 'login' ? `Logins for ${data.site}` : data.offer === 'card' ? 'Cards' : 'Addresses'}>
-          {data.offer !== 'login' && !!items.length && <div class="m-sec">{data.offer === 'card' ? 'Cards' : 'Addresses'}</div>}
+        <div id="mlist" data-scroll role="listbox" aria-label={data.offer === 'login' ? t('Logins for {site}', { site: data.site }) : t(data.offer === 'card' ? 'Cards' : 'Addresses')}>
+          {data.offer !== 'login' && !!items.length && <div class="m-sec">{t(data.offer === 'card' ? 'Cards' : 'Addresses')}</div>}
           {items.map((it, i) => {
             const old = it.type === 3 && !!it.exp && expiredMMYY(it.exp);
             return (
@@ -497,14 +500,14 @@ function Menu() {
                 <Tile item={it} />
                 <div class="who">
                   <div class="nm">{it.name}</div>
-                  <div class="un">{it.type === 1 ? (it.username ?? 'No username') : (it.subtitle ?? '')}</div>
+                  <div class="un">{it.type === 1 ? (it.username ?? t('No username')) : (it.subtitle ?? '')}</div>
                 </div>
                 {codes[it.id] && (
                   <span class="code">
                     {codes[it.id]!.slice(0, 3)} {codes[it.id]!.slice(3)}
                   </span>
                 )}
-                {it.type === 3 && it.exp && (old ? <span class="pill bad">expired</span> : <span class="code">{it.exp}</span>)}
+                {it.type === 3 && it.exp && (old ? <span class="pill bad">{t("expired")}</span> : <span class="code">{it.exp}</span>)}
               </div>
             );
           })}
@@ -512,16 +515,16 @@ function Menu() {
             <div class="m-msg">
               <b>
                 {q ? (
-                  `No match for "${q}"`
+                  t('No match for "{query}"', { query: q })
                 ) : data.offer === 'login' ? (
                   <>
-                    No logins saved for <Site host={data.site} />
+                    {t("No logins saved for")}<Site host={data.site} />
                   </>
                 ) : (
-                  w.none
+                  t(w.none)
                 )}
               </b>
-              {q ? 'Try another word.' : w.hint}
+              {q ? t('Try another word.') : t(w.hint)}
             </div>
           )}
         </div>

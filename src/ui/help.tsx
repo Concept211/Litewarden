@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The keyboard shortcut list, shown by ? in the popup and under Settings > Keyboard.
+import { t } from '../shared/i18n';
+
 export const HELP: Array<[string, Array<[string, string]>]> = [
   ['Anywhere in Chrome', [['Ctrl Shift L', 'Open Litewarden with search ready']]],
   [
@@ -36,7 +38,7 @@ export function HelpRows() {
     <>
       {HELP.map(([g, rows]) => (
         <>
-          <div class="h-g">{g}</div>
+          <div class="h-g">{t(g)}</div>
           {rows.map(([k, d]) => (
             <div class="h-row">
               <span class="h-keys">
@@ -44,7 +46,7 @@ export function HelpRows() {
                   <kbd>{x}</kbd>
                 ))}
               </span>
-              <span>{d}</span>
+              <span>{t(d)}</span>
             </div>
           ))}
         </>

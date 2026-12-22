@@ -13,6 +13,7 @@ import { placeMenu, placePanel, placePrompt, type Rect } from '../shared/place';
 import { refFor, resolve, type SiteRule } from '../shared/rules';
 import type { GenFor, TeachState } from '../shared/store';
 import { codeFields, findSetup, type SetupSeen } from '../shared/twofa';
+import { setLang, t } from '../shared/i18n';
 
 const KEEP =
   'M65 10L79.667 10A2 2 0 0 1 81.667 12L81.667 24A2 2 0 0 0 83.667 26L88.667 26A2 2 0 0 0 90.667 24L90.667 12A2 2 0 0 1 92.667 10L107.333 10A2 2 0 0 1 109.333 12L109.333 24A2 2 0 0 0 111.333 26L116.333 26A2 2 0 0 0 118.333 24L118.333 12A2 2 0 0 1 120.333 10L135 10A2 2 0 0 1 137 12L137 53.172A2 2 0 0 1 136.414 54.586L114.101 76.899A14 14 0 0 0 110 86.799L110 99.431A14 14 0 0 0 117 111.555A34 34 0 1 1 83 111.555A14 14 0 0 0 90 99.431L90 86.799A14 14 0 0 0 85.899 76.899L63.586 54.586A2 2 0 0 1 63 53.172L63 12A2 2 0 0 1 65 10ZM81 141A19 19 0 1 0 119 141A19 19 0 1 0 81 141Z';
@@ -51,16 +52,17 @@ function deepActive(): Element | null {
 
 function labelFor(el: Element): string {
   if (el instanceof HTMLInputElement) {
-    if (el.type === 'checkbox' || el.type === 'radio') return 'Checkbox';
-    if (el.type === 'submit' || el.type === 'button') return `${el.value || 'Submit'} button`;
-    if (isPassword(el)) return 'Password field';
-    return `${el.labels?.[0]?.textContent?.trim().slice(0, 24) || el.name || el.type || 'Text'} field`;
+    if (el.type === 'checkbox' || el.type === 'radio') return t('Checkbox');
+    if (el.type === 'submit' || el.type === 'button') return el.value ? `${el.value} ${t('button')}` : t('Submit button');
+    if (isPassword(el)) return t('Password field');
+    const label = el.labels?.[0]?.textContent?.trim().slice(0, 24) || el.name || el.type || t('Text');
+    return t('{label} field', { label });
   }
   if (el instanceof HTMLButtonElement || el.getAttribute('role') === 'button') {
-    const t = (el.textContent ?? '').trim().slice(0, 24) || el.getAttribute('aria-label') || '';
-    return t ? `${t} button` : 'Button';
+    const txt = (el.textContent ?? '').trim().slice(0, 24) || el.getAttribute('aria-label') || '';
+    return txt ? `${txt} ${t('button')}` : t('Button');
   }
-  if (el instanceof HTMLLabelElement) return 'Checkbox';
+  if (el instanceof HTMLLabelElement) return t('Checkbox');
   return el.localName;
 }
 
@@ -86,10 +88,10 @@ function protectedRects(near: Element | null): Array<Rect & { label: string }> {
       if (r.w < 2 || r.h < 2 || r.x > v.w || r.y > v.h || r.x + r.w < 0 || r.y + r.h < 0) continue;
       // Without a form, only what's near the field (a whole page of buttons would leave nowhere to go).
       if (wide && a && (Math.abs(r.y - a.y) > 500 || Math.abs(r.x - a.x) > 700)) continue;
-      out.push({ ...r, label: el === near ? 'this field' : labelFor(el) });
+      out.push({ ...r, label: el === near ? t('this field') : labelFor(el) });
     }
   }
-  if (near && !seen.has(near) && a) out.push({ ...a, label: 'this field' });
+  if (near && !seen.has(near) && a) out.push({ ...a, label: t('this field') });
   return out;
 }
 
@@ -190,6 +192,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         document.addEventListener('keydown', onKey, true); // Enter submits too
       }
       conf = await cs('cs:hello', { top: window === window.top });
+      setLang(conf.lang);
       mount();
       sync();
       addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -208,6 +211,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
   async function refresh() {
     if (!activating) return;
     conf = await cs('cs:hello', { top: window === window.top }).catch(() => conf);
+    if (conf) setLang(conf.lang);
     sync();
   }
 
@@ -285,8 +289,8 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         btn.className = 'ic';
         btn.type = 'button';
         btn.tabIndex = -1;
-        btn.title = 'Litewarden (Alt+Shift+L)';
-        btn.setAttribute('aria-label', 'Open Litewarden');
+        btn.title = t('Litewarden (Alt+Shift+L)');
+        btn.setAttribute('aria-label', t('Open Litewarden'));
         btn.innerHTML = `<svg viewBox="56.4 3.4 87.2 178.2" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${KEEP}"/></svg>`;
         btn.addEventListener('click', (e) => {
           e.preventDefault();

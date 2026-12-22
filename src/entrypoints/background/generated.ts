@@ -5,6 +5,7 @@
 import { matchesPage, webCrypto as C } from '../../core';
 import { local, mem, type GeneratedPassword } from '../../shared/store';
 import * as S from './session';
+import { t } from '../../shared/i18n';
 
 const KEEP = 10;
 const KEEP_MS = 30 * 86_400_000;
@@ -14,7 +15,7 @@ const fresh = (list: GeneratedPassword[] | undefined) => (list ?? []).filter((g)
 /** A read-change-write of the list, in line with sign-out's wipe: signed out or locked by then, nothing is written. */
 async function edit(fn: (list: GeneratedPassword[]) => GeneratedPassword[]) {
   await S.oneAtATime(async () => {
-    if (!(await mem.get('session')).session) throw new S.UserError('Litewarden is locked.');
+    if (!(await mem.get('session')).session) throw new S.UserError(t('Litewarden is locked.'));
     const { generated } = await local.get('generated');
     await local.set({ generated: fn(fresh(generated)).slice(0, KEEP) });
   });

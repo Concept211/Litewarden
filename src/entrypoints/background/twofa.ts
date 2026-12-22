@@ -12,6 +12,7 @@ import { getSettings, local, mem, type PendingTotp, type Surface } from '../../s
 import { keyOf, otpLabel } from '../../shared/twofa';
 import { draftFrom, editSurfaces, hostOf, openPopup, patchSettings, serial, siteName, toCs, token, dropSurface } from './inpage';
 import * as S from './session';
+import { t as tr } from '../../shared/i18n';
 
 const MAX_AGE = 10 * 60_000;
 
@@ -123,7 +124,7 @@ async function detected(seen: CsApi['cs:twofa'][0], sender: chrome.runtime.Messa
 /** The content script opens the card for a token it was given. */
 export async function openTotpSurface(given: string | undefined, s: Surface): Promise<{ token: string }> {
   const p = given ? (await pendings())[given] : null;
-  if (!p || p.tabId !== s.tabId) throw new S.UserError('No 2FA key waiting.');
+  if (!p || p.tabId !== s.tabId) throw new S.UserError(tr('No 2FA key waiting.'));
   await editSurfaces((all) => void (all[given!] = s));
   return { token: given! };
 }
@@ -136,7 +137,7 @@ async function data(p: PendingTotp, error?: string): Promise<TotpData> {
   const targets = locked ? [] : (await siteLogins(p.url)).map((it) => ({ id: it.id, name: it.name, username: it.username, hasTotp: it.hasTotp }));
   const { issuer, account: who } = otpLabel(p.secret);
   const code = p.state === 'added' && !p.filled ? await totp(p.secret).catch(() => null) : null;
-  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), targets, itemId: p.itemId, issuer, account: who, code, filled: !!p.filled, theme: settings.theme, server: account?.server ?? null, ...(error ? { error } : {}) };
+  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), targets, itemId: p.itemId, issuer, account: who, code, filled: !!p.filled, theme: settings.theme, lang: settings.language, server: account?.server ?? null, ...(error ? { error } : {}) };
 }
 
 /** The card's own tab, or the popup (which has no tab, or its own pop-out window). */
@@ -160,7 +161,7 @@ async function typeCode(tabId: number, secret: string): Promise<boolean> {
 
 async function act(a: Api['totpAct'][0], sender: chrome.runtime.MessageSender): Promise<TotpData> {
   const p = (await pendings())[a.token];
-  if (!p || !allowed(p, sender)) throw new S.UserError('This 2FA offer has expired. Reload the page to see it again.');
+  if (!p || !allowed(p, sender)) throw new S.UserError(tr('This 2FA offer has expired. Reload the page to see it again.'));
   const host = hostOf(p.url);
   try {
     if (a.act === 'notnow') {
@@ -202,7 +203,7 @@ async function act(a: Api['totpAct'][0], sender: chrome.runtime.MessageSender): 
     let undo: PendingTotp['undo'];
     if (targetId) {
       const it = await S.fullItem(targetId);
-      if (!it.login) throw new S.UserError('That item is not a login.');
+      if (!it.login) throw new S.UserError(tr('That item is not a login.'));
       const d = draftFrom(it);
       const old = d.login!.totp ?? null;
       const notes = d.notes;
@@ -257,7 +258,7 @@ export async function forgetTotpTab(tabId: number, url?: string) {
 export const totpHandlers = {
   totpData: async ({ token: t }: Api['totpData'][0], sender: chrome.runtime.MessageSender): Promise<TotpData> => {
     const p = (await pendings())[t];
-    if (!p || !allowed(p, sender)) throw new S.UserError('This 2FA offer has expired. Reload the page to see it again.');
+    if (!p || !allowed(p, sender)) throw new S.UserError(tr('This 2FA offer has expired. Reload the page to see it again.'));
     return data(p);
   },
   totpAct: (a: Api['totpAct'][0], sender: chrome.runtime.MessageSender) => act(a, sender),

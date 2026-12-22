@@ -2,6 +2,7 @@
 // Popup start-up. Reads everything it needs straight from storage (no service-worker round trip) so the
 // list is on screen fast; the worker only gets a "touch" afterwards to push the auto-lock deadline.
 import { checkKdf, kdfSignature } from '../../core/kdf';
+import { setLang } from '../../shared/i18n';
 import { send } from '../../shared/messages';
 import { POPUP_SIZES, local, mem, withDefaults, type Account, type IndexItem, type Lockout, type PopupScreen, type Settings } from '../../shared/store';
 import { pickScreen } from './where';
@@ -117,6 +118,7 @@ export function applyTheme(theme: Settings['theme']) {
 
 /** Theme, popup size and density, all live (Settings and every open popup or pop-out follow at once). */
 export function applyLook(s: Settings) {
+  setLang(s.language);
   applyTheme(s.theme);
   const html = document.documentElement;
   const size = POPUP_SIZES[s.popupSize] ?? POPUP_SIZES.standard;

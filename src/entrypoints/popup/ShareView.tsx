@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Share by secure link: the list of links, the New link screen (a message, a file or a saved item) and a link's page.
+import { t } from '../../shared/i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Copy, Eye, FileUp, Link as LinkIcon, Lock, MailX, MessageSquareText, Paperclip, Plus, Trash2, X } from 'lucide-preact';
 import { serverMessage } from '../../core/errors';
@@ -29,24 +30,23 @@ export const newDraft = (b: Boot, extra: Partial<ShareDraft> = {}): ShareDraft =
 
 const fmtDate = (ms: number) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const fmtDay = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-
 function timeLeft(ms: number, now = Date.now()): string {
   const min = Math.max(1, Math.round((ms - now) / 60_000));
-  if (min < 60) return `${min} min left`;
+  if (min < 60) return t('{n} min left', { n: min });
   const h = Math.round(min / 60);
-  if (h < 48) return `${plural(h, 'hour')} left`;
-  return `${plural(Math.round(h / 24), 'day')} left`;
+  if (h < 48) return t('{n} hour{plural} left', { n: h, plural: h === 1 ? '' : 's' });
+  const d = Math.round(h / 24);
+  return t('{n} day{plural} left', { n: d, plural: d === 1 ? '' : 's' });
 }
 
 function viewsText(r: ShareRow): string {
-  if (r.maxViews != null) return `${r.views} of ${plural(r.maxViews, 'view')}`;
-  return r.views ? plural(r.views, 'view') : 'Not viewed yet';
+  if (r.maxViews != null) return t('{views} of {max} view{plural}', { views: r.views, max: r.maxViews, plural: r.maxViews === 1 ? '' : 's' });
+  return r.views ? t('{n} view{plural}', { n: r.views, plural: r.views === 1 ? '' : 's' }) : t('Not viewed yet');
 }
 
 function rowLine(r: ShareRow): string {
-  if (r.closed) return r.maxViews != null && r.views >= r.maxViews ? 'Viewed, link closed' : `Expired ${fmtDay(r.endsAt)}`;
-  return [timeLeft(r.endsAt), viewsText(r), r.hasPassword && 'password'].filter(Boolean).join(' · ');
+  if (r.closed) return r.maxViews != null && r.views >= r.maxViews ? t('Viewed, link closed') : t('Expired {date}', { date: fmtDay(r.endsAt) });
+  return [timeLeft(r.endsAt), viewsText(r), r.hasPassword && t('password')].filter(Boolean).join(' · ');
 }
 
 /** The recipient's page refuses to run over plain HTTP, so a link from such a server won't open for anyone. */
@@ -54,7 +54,7 @@ function HttpNote({ b }: { b: Boot }) {
   if (!/^http:/i.test(b.account?.server ?? '')) return null;
   return (
     <div class="note warn" id="share-http" role="status">
-      <div>Links from this server won't open: it uses plain HTTP, and the page people land on only runs over HTTPS.</div>
+      <div>{t("Links from this server won't open: it uses plain HTTP, and the page people land on only runs over HTTPS.")}</div>
     </div>
   );
 }
@@ -94,11 +94,11 @@ export function ShareView({
     try {
       await navigator.clipboard.writeText(link);
     } catch {
-      toast.show("Couldn't reach the clipboard. Copy the link by hand.");
+      toast.show(t("Couldn't reach the clipboard. Copy the link by hand."));
       return false;
     }
     await send('clipboardCopied', { hash: await clipHash(link) });
-    toast.show('Link copied', b.settings.clipboardSeconds);
+    toast.show(t('Link copied'), b.settings.clipboardSeconds);
     return true;
   }
 
@@ -212,13 +212,13 @@ function Calendar({ days, value, onPick }: { days: string[]; value: string | nul
     );
   }
   return (
-    <div class="cal" id="share-cal" role="group" aria-label="The last day the link works">
+    <div class="cal" id="share-cal" role="group" aria-label={t("The last day the link works")}>
       <div class="cal-h">
-        <button type="button" class="ib" aria-label="Previous month" disabled={month <= first} onClick={() => turn(-1)}>
+        <button type="button" class="ib" aria-label={t("Previous month")} disabled={month <= first} onClick={() => turn(-1)}>
           <ChevronLeft />
         </button>
         <b aria-live="polite">{new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b>
-        <button type="button" class="ib" aria-label="Next month" disabled={month >= last} onClick={() => turn(1)}>
+        <button type="button" class="ib" aria-label={t("Next month")} disabled={month >= last} onClick={() => turn(1)}>
           <ChevronRight />
         </button>
       </div>
@@ -253,18 +253,16 @@ function useEsc(fn: () => void) {
 function DeleteSheet({ busy, onCancel, onDelete }: { busy: boolean; onCancel: () => void; onDelete: () => void }) {
   return (
     <div class="sheet" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div class="h-card" role="dialog" aria-label="Delete link">
+      <div class="h-card" role="dialog" aria-label={t("Delete link")}>
         <div class="h-head">
-          <b>Delete this link?</b>
+          <b>{t("Delete this link?")}</b>
         </div>
-        <p>It stops working right away. Anyone who opens it after this is told it no longer exists.</p>
+        <p>{t("It stops working right away. Anyone who opens it after this is told it no longer exists.")}</p>
         <div class="c-actions">
           <button class="btn sec" onClick={onCancel}>
-            Cancel
-          </button>
-          <Busy busy={busy} label="Deleting" class="btn danger" onClick={onDelete}>
-            Delete
-          </Busy>
+            {t("Cancel")}</button>
+          <Busy busy={busy} label={t("Deleting")} class="btn danger" onClick={onDelete}>
+            {t("Delete")}</Busy>
         </div>
       </div>
     </div>
@@ -306,7 +304,7 @@ function LinkList({ b, copyLink, show, onBack, go, newOne }: Common & { onBack: 
     try {
       await send('shareDelete', { id: del });
       setRows((list) => list?.filter((r) => r.id !== del) ?? null);
-      show('Link deleted');
+      show(t('Link deleted'));
     } catch (e) {
       show((e as Error).message);
     }
@@ -328,8 +326,8 @@ function LinkList({ b, copyLink, show, onBack, go, newOne }: Common & { onBack: 
       {!r.closed && (
         <button
           class="ib"
-          aria-label={`Copy link: ${r.title}`}
-          title="Copy link"
+          aria-label={t('Copy link: {title}', { title: r.title })}
+          title={t("Copy link")}
           onClick={(e) => {
             e.stopPropagation();
             void copy(r.id);
@@ -340,8 +338,8 @@ function LinkList({ b, copyLink, show, onBack, go, newOne }: Common & { onBack: 
       )}
       <button
         class="ib"
-        aria-label={`Delete link: ${r.title}`}
-        title="Delete link"
+        aria-label={t('Delete link: {title}', { title: r.title })}
+        title={t("Delete link")}
         onClick={(e) => {
           e.stopPropagation();
           setDel(r.id);
@@ -355,35 +353,34 @@ function LinkList({ b, copyLink, show, onBack, go, newOne }: Common & { onBack: 
   return (
     <div class="scr share">
       <div class="hdr">
-        <button class="ib" aria-label="Back" title="Back (Esc)" onClick={onBack}>
+        <button class="ib" aria-label={t("Back")} title={t("Back (Esc)")} onClick={onBack}>
           <ArrowLeft />
         </button>
-        <h1>Shared links</h1>
+        <h1>{t("Shared links")}</h1>
         {!policy.disabled && (
           <button class="btn" onClick={() => go({ share: 'new', draft: newOne() })}>
             <Plus />
-            New link
-          </button>
+            {t("New link")}</button>
         )}
       </div>
       <div class="body">
         <HttpNote b={b} />
         {policy.disabled && (
           <div class="note warn" role="status">
-            <div>Your organization's policy doesn't allow new shared links. You can still delete the ones you've made.</div>
+            <div>{t("Your organization's policy doesn't allow new shared links. You can still delete the ones you've made.")}</div>
           </div>
         )}
         {rows && !rows.length && (
           <div class="s-empty">
-            <b>No links yet</b>
-            <p>Share a message, a login or a file. Only people with the link can read it, and they don't need an account.</p>
+            <b>{t("No links yet")}</b>
+            <p>{t("Share a message, a login or a file. Only people with the link can read it, and they don't need an account.")}</p>
           </div>
         )}
         {open.length > 0 && <div class="list">{open.map(row)}</div>}
         {finished.length > 0 && (
           <>
             <div class="sec">
-              <span>Finished</span>
+              <span>{t("Finished")}</span>
             </div>
             <div class="list">{finished.map(row)}</div>
           </>
@@ -402,11 +399,11 @@ const fmtSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 
 async function uploadFile(file: File, options: ShareOptions, phase: (label: string) => void): Promise<ShareMade> {
   const up = await send('shareFileStart', { options, fileName: file.name, size: file.size });
   try {
-    phase('Encrypting');
+    phase(t('Encrypting'));
     const { webCrypto } = await import('../../core/crypto');
     const key = await sendContentKey(webCrypto, b64decode(up.material));
     const sealed = await encryptSendFile(new Uint8Array(await file.arrayBuffer()), key);
-    phase('Uploading');
+    phase(t('Uploading'));
     const form = new FormData();
     form.append('data', new Blob([sealed as Uint8Array<ArrayBuffer>]), up.encName);
     const r = await fetch(up.url, { method: 'POST', headers: { Authorization: `Bearer ${up.token}` }, body: form, credentials: 'omit', cache: 'no-store' });
@@ -418,11 +415,11 @@ async function uploadFile(file: File, options: ShareOptions, phase: (label: stri
       } catch {
         // not JSON: a proxy's error page, say
       }
-      throw new Error(r.status === 413 ? "That's more than the server accepts. Share something smaller." : `The server didn't take the file${said ? `: ${said.replace(/\.+$/, '')}` : ` (HTTP ${r.status})`}. No link was made.`);
+      throw new Error(r.status === 413 ? t("That's more than the server accepts. Share something smaller.") : t("The server didn't take the file{detail}. No link was made.", { detail: said ? `: ${said.replace(/\.+$/, '')}` : ` (HTTP ${r.status})` }));
     }
   } catch (e) {
     await send('shareFileEnd', { id: up.id, ok: false }).catch(() => {});
-    throw e instanceof TypeError ? new Error("Couldn't reach the server, so no link was made. Try again when it's back.") : e;
+    throw e instanceof TypeError ? new Error(t("Couldn't reach the server, so no link was made. Try again when it's back.")) : e;
   }
   await send('shareFileEnd', { id: up.id, ok: true });
   return send('shareLink', { id: up.id });
@@ -467,7 +464,7 @@ function NewLink({
     // Sharing a saved item: its fields, opened through the same check as its page (a re-prompt item stays shut).
     void send('getItem', { id: draft.fromItem }).then(
       (d) => {
-        if (d.locked) return show('Type your master password on the item first.'), onClose();
+        if (d.locked) return show(t('Type your master password on the item first.')), onClose();
         const list = shareFields(d.item);
         setFields(list);
         setNoun(NOUN[d.item.type] ?? 'item');
@@ -483,7 +480,7 @@ function NewLink({
   }, []);
 
   const isFile = draft.kind === 'file';
-  const suggested = useMemo(() => (isFile ? (file?.name ?? '') : (titleFromMessage(draft.text) ?? 'Shared message')), [isFile, file, draft.text]);
+  const suggested = useMemo(() => (isFile ? (file?.name ?? '') : (titleFromMessage(draft.text) ?? t('Shared message'))), [isFile, file, draft.text]);
   const ready = isFile ? !!file : !!draft.text.trim();
   const dirty = !!draft.text.trim() && !draft.fromItem;
 
@@ -505,8 +502,8 @@ function NewLink({
   function pick(f: File | null | undefined) {
     setErr(null);
     if (!f) return;
-    if (!f.size) return setFileErr('That file is empty.');
-    if (f.size > MAX_SHARE_BYTES) return setFileErr(`That file is ${fmtSize(f.size)}. The limit is 100 MB.`);
+    if (!f.size) return setFileErr(t('That file is empty.'));
+    if (f.size > MAX_SHARE_BYTES) return setFileErr(t('That file is {size}. The limit is 100 MB.', { size: fmtSize(f.size) }));
     setFileErr(null);
     setFile(f);
   }
@@ -545,7 +542,7 @@ function NewLink({
       password: draft.password || null,
       hideEmail: draft.hideEmail && !policy.noHideEmail,
     };
-    setBusy('Creating');
+    setBusy(t('Creating'));
     try {
       const made = isFile ? await uploadFile(file!, options, setBusy) : await send('shareText', { options, text: draft.text });
       // A picked day goes stale, so only the presets are kept for next time.
@@ -568,30 +565,28 @@ function NewLink({
   return (
     <div class="scr share" onKeyDown={onKey}>
       <div class="hdr">
-        <button class="ib" aria-label="Close" title="Close (Esc)" onClick={close}>
+        <button class="ib" aria-label={t("Close")} title={t("Close (Esc)")} onClick={close}>
           <X />
         </button>
-        <h1>{draft.fromItem ? `Share ${noun ?? 'item'}` : 'New link'}</h1>
+        <h1>{draft.fromItem ? t('Share {noun}', { noun: t(noun ?? 'item') }) : t('New link')}</h1>
       </div>
       <div class="body">
         {!draft.fromItem && (
-          <div class="seg full" role="group" aria-label="What to share">
+          <div class="seg full" role="group" aria-label={t("What to share")}>
             <button aria-pressed={!isFile} onClick={() => set({ kind: 'text' })}>
-              Message
-            </button>
+              {t("Message")}</button>
             <button aria-pressed={isFile} onClick={() => set({ kind: 'file' })}>
-              File
-            </button>
+              {t("File")}</button>
           </div>
         )}
         {draft.fromItem && fields.length > 0 && (
-          <div class="pickf" role="group" aria-label="What to include">
+          <div class="pickf" role="group" aria-label={t("What to include")}>
             {fields.map((f) => {
               const on = !!draft.picked?.includes(f.key);
               return (
                 <button key={f.key} class={on ? 'on' : ''} aria-pressed={on} onClick={() => toggleField(f.key)}>
                   {on && <Check />}
-                  {f.label}
+                  {t(f.label)}
                 </button>
               );
             })}
@@ -600,8 +595,8 @@ function NewLink({
         {isFile ? (
           <div>
             <p class="lbl-row">
-              <span>File</span>
-              <small>Up to 100 MB</small>
+              <span>{t("File")}</span>
+              <small>{t("Up to 100 MB")}</small>
             </p>
             {file ? (
               <div class="file-sel">
@@ -610,7 +605,7 @@ function NewLink({
                   {file.name}
                 </span>
                 <small>{fmtSize(file.size)}</small>
-                <button class="ib" aria-label="Remove file" title="Remove file" disabled={!!busy} onClick={() => setFile(null)}>
+                <button class="ib" aria-label={t("Remove file")} title={t("Remove file")} disabled={!!busy} onClick={() => setFile(null)}>
                   <X />
                 </button>
               </div>
@@ -629,16 +624,14 @@ function NewLink({
                 }}
               >
                 <FileUp />
-                <b>Choose a file</b>
-                or drop it here
-                <input id="share-file" class="vh" type="file" onChange={(e) => pick((e.currentTarget as HTMLInputElement).files?.[0])} />
+                <b>{t("Choose a file")}</b>
+                {t("or drop it here")}<input id="share-file" class="vh" type="file" onChange={(e) => pick((e.currentTarget as HTMLInputElement).files?.[0])} />
               </label>
             ) : (
               <button class="drop" onClick={() => void toWindow()}>
                 <FileUp />
-                <b>Choose a file</b>
-                Opens in its own window, so the file picker can't close it
-              </button>
+                <b>{t("Choose a file")}</b>
+                {t("Opens in its own window, so the file picker can't close it")}</button>
             )}
             {fileErr && (
               <p class="f-msg" role="alert">
@@ -649,26 +642,26 @@ function NewLink({
         ) : (
           <div>
             <p class="lbl-row">
-              <label for="share-text">Message</label>
+              <label for="share-text">{t("Message")}</label>
             </p>
             <div class="inp ta">
-              <textarea id="share-text" class="mono" ref={textRef} rows={draft.fromItem ? 4 : 6} spellcheck={false} value={draft.text} placeholder="Type or paste what you want to share" onInput={(e) => set({ text: (e.currentTarget as HTMLTextAreaElement).value })} />
+              <textarea id="share-text" class="mono" ref={textRef} rows={draft.fromItem ? 4 : 6} spellcheck={false} value={draft.text} placeholder={t("Type or paste what you want to share")} onInput={(e) => set({ text: (e.currentTarget as HTMLTextAreaElement).value })} />
             </div>
           </div>
         )}
         <label class="field">
           <span class="l">
-            Title<small>The person sees this</small>
+            {t("Title")}<small>{t("The person sees this")}</small>
           </span>
           <span class="inp">
-            <input id="share-title" autocomplete="off" value={draft.title} placeholder={suggested || "The file's name"} onInput={(e) => set({ title: (e.currentTarget as HTMLInputElement).value })} />
+            <input id="share-title" autocomplete="off" value={draft.title} placeholder={suggested || t("The file's name")} onInput={(e) => set({ title: (e.currentTarget as HTMLInputElement).value })} />
           </span>
         </label>
         <div>
           <p class="lbl-row">
-            <span>Link lasts</span>
+            <span>{t("Link lasts")}</span>
           </p>
-          <div class="seg full lasts" role="group" aria-label="Link lasts">
+          <div class="seg full lasts" role="group" aria-label={t("Link lasts")}>
             {(Object.keys(SHARE_LASTS) as ShareLasts[]).map((k) => (
               <button
                 key={k}
@@ -679,7 +672,7 @@ function NewLink({
                   set({ lasts: k, until: null });
                 }}
               >
-                {SHARE_LASTS[k].label}
+                {t(SHARE_LASTS[k].label)}
               </button>
             ))}
             <button
@@ -687,15 +680,15 @@ function NewLink({
               aria-pressed={draft.until != null}
               aria-expanded={cal}
               aria-controls="share-cal"
-              aria-label={untilOk ? `Ends ${endsText(draft.until!)}. Change the date` : 'Pick an end date'}
-              title={untilOk ? 'Change the date' : 'Pick an end date'}
+              aria-label={untilOk ? t('Ends {when}. Change the date', { when: endsText(draft.until!) }) : t('Pick an end date')}
+              title={untilOk ? t('Change the date') : t('Pick an end date')}
               onClick={() => {
                 if (draft.until == null) set({ until: '' });
                 setCal(draft.until == null || !cal);
               }}
             >
               <CalendarDays />
-              {untilOk ? fmtDay(dayEnd(draft.until!)) : 'Date'}
+              {untilOk ? fmtDay(dayEnd(draft.until!)) : t('Date')}
             </button>
           </div>
           {cal && (
@@ -714,23 +707,22 @@ function NewLink({
             <p class={`f-msg ends${dateErr ? ' err' : ''}`} role={dateErr ? 'alert' : undefined}>
               {untilOk ? (
                 <>
-                  Ends <b>{endsText(draft.until)}</b>
+                  {t("Ends")}<b>{endsText(draft.until)}</b>
                 </>
               ) : draft.until ? (
-                'That day has passed. Pick another.'
+                t('That day has passed. Pick another.')
               ) : (
-                'Pick the last day the link works.'
+                t('Pick the last day the link works.')
               )}
             </p>
           )}
         </div>
         <div class="tgl">
           <span>
-            Only one view
-            <span class="sub">The link closes after it's opened once</span>
+            {t("Only one view")}<span class="sub">{t("The link closes after it's opened once")}</span>
           </span>
           <label class="sw">
-            <input type="checkbox" aria-label="Only one view" checked={draft.oneView} onChange={(e) => set({ oneView: (e.currentTarget as HTMLInputElement).checked })} />
+            <input type="checkbox" aria-label={t("Only one view")} checked={draft.oneView} onChange={(e) => set({ oneView: (e.currentTarget as HTMLInputElement).checked })} />
             <i />
           </label>
         </div>
@@ -744,24 +736,22 @@ function NewLink({
               }}
             >
               <Plus />
-              Password
-            </button>
+              {t("Password")}</button>
           )}
           {!policy.noHideEmail && (
             <button class={`add-chip${draft.hideEmail ? ' on' : ''}`} aria-pressed={draft.hideEmail} onClick={() => set({ hideEmail: !draft.hideEmail })}>
               {draft.hideEmail ? <Check /> : <Plus />}
-              Hide my email
-            </button>
+              {t("Hide my email")}</button>
           )}
         </div>
         {draft.password != null && (
           <div class={`field${pwErr ? ' err' : ''}`}>
-            <span class="l">Password</span>
+            <span class="l">{t("Password")}</span>
             <span class="inp">
               <input
                 id="share-password"
                 ref={pwRef}
-                aria-label="Link password"
+                aria-label={t("Link password")}
                 type="text"
                 autocomplete="off"
                 spellcheck={false}
@@ -771,14 +761,14 @@ function NewLink({
                   set({ password: (e.currentTarget as HTMLInputElement).value });
                 }}
               />
-              <button class="ib" aria-label="Remove password" title="Remove password" onClick={() => (setPwErr(false), set({ password: null }))}>
+              <button class="ib" aria-label={t("Remove password")} title={t("Remove password")} onClick={() => (setPwErr(false), set({ password: null }))}>
                 <X />
               </button>
             </span>
-            <p class="f-msg">{pwErr ? 'Type a password, or remove it.' : "Send the password another way, not in the same message as the link."}</p>
+            <p class="f-msg">{pwErr ? t('Type a password, or remove it.') : t('Send the password another way, not in the same message as the link.')}</p>
           </div>
         )}
-        {draft.hideEmail && <p class="f-msg">The page will warn the person that the sender hid their email, and to check they trust the link.</p>}
+        {draft.hideEmail && <p class="f-msg">{t("The page will warn the person that the sender hid their email, and to check they trust the link.")}</p>}
       </div>
       <div class="body-foot">
         {err && (
@@ -787,23 +777,20 @@ function NewLink({
           </div>
         )}
         <Busy busy={!!busy} label={busy ?? ''} class="btn wide" id="share-create" disabled={!ready} onClick={() => void create()}>
-          Create and copy link
-        </Busy>
+          {t("Create and copy link")}</Busy>
       </div>
       {discard && (
         <div class="sheet" onClick={(e) => e.target === e.currentTarget && setDiscard(false)}>
-          <div class="h-card" role="dialog" aria-label="Discard message">
+          <div class="h-card" role="dialog" aria-label={t("Discard message")}>
             <div class="h-head">
-              <b>Discard this message?</b>
+              <b>{t("Discard this message?")}</b>
             </div>
-            <p>No link has been made yet.</p>
+            <p>{t("No link has been made yet.")}</p>
             <div class="c-actions">
               <button class="btn sec" onClick={() => setDiscard(false)}>
-                Keep writing
-              </button>
+                {t("Keep writing")}</button>
               <button class="btn danger" onClick={onClose}>
-                Discard
-              </button>
+                {t("Discard")}</button>
             </div>
           </div>
         </div>
@@ -831,7 +818,7 @@ function LinkPage({ b, id, fresh, copyLink, show, onDone }: Common & { id: strin
     setBusy(true);
     try {
       await send('shareDelete', { id });
-      show('Link deleted');
+      show(t('Link deleted'));
       onDone();
     } catch (e) {
       show((e as Error).message);
@@ -844,10 +831,10 @@ function LinkPage({ b, id, fresh, copyLink, show, onDone }: Common & { id: strin
   return (
     <div class="scr share">
       <div class="hdr">
-        <button class="ib" aria-label="Back" title="Back (Esc)" onClick={onDone}>
+        <button class="ib" aria-label={t("Back")} title={t("Back (Esc)")} onClick={onDone}>
           <ArrowLeft />
         </button>
-        <h1>{fresh ? 'Link ready' : (r?.title ?? '')}</h1>
+        <h1>{fresh ? t('Link ready') : (r?.title ?? '')}</h1>
       </div>
       {made && r && (
         <div class="body">
@@ -857,22 +844,22 @@ function LinkPage({ b, id, fresh, copyLink, show, onDone }: Common & { id: strin
               <div class="done-ic" aria-hidden="true">
                 <Check />
               </div>
-              <p class="done-t">Link copied</p>
+              <p class="done-t">{t("Link copied")}</p>
             </>
           )}
           <p class="done-s">
             {r.closed
-              ? "This link no longer opens."
+              ? t('This link no longer opens.')
               : r.hasPassword
-                ? 'Paste it into Slack or email, and send the password another way. Anyone with both can read this until it expires.'
-                : 'Paste it into Slack or email. Anyone with the link can read this until it expires.'}
+                ? t('Paste it into Slack or email, and send the password another way. Anyone with both can read this until it expires.')
+                : t('Paste it into Slack or email. Anyone with the link can read this until it expires.')}
           </p>
           {!r.closed && (
             <div class="linkbox">
               <span id="share-link" title={made.link}>
                 {made.link}
               </span>
-              <button class="ib" aria-label="Copy link" title="Copy link" onClick={() => void copyLink(made.link)}>
+              <button class="ib" aria-label={t("Copy link")} title={t("Copy link")} onClick={() => void copyLink(made.link)}>
                 <Copy />
               </button>
             </div>
@@ -884,32 +871,28 @@ function LinkPage({ b, id, fresh, copyLink, show, onDone }: Common & { id: strin
             </div>
             <div>
               <Clock />
-              {r.closed && !(r.maxViews != null && r.views >= r.maxViews) ? 'Expired' : 'Expires'} {fmtDate(r.endsAt)}
+              {r.closed && !(r.maxViews != null && r.views >= r.maxViews) ? t('Expired {date}', { date: fmtDate(r.endsAt) }) : t('Expires {date}', { date: fmtDate(r.endsAt) })}
             </div>
             <div>
               <Eye />
-              {r.maxViews != null ? viewsText(r) : r.views ? plural(r.views, 'view') : 'Any number of views'}
+              {r.maxViews != null ? viewsText(r) : r.views ? t('{n} view{plural}', { n: r.views, plural: r.views === 1 ? '' : 's' }) : t('Any number of views')}
             </div>
             {r.hasPassword && (
               <div>
                 <Lock />
-                Needs a password
-              </div>
+                {t("Needs a password")}</div>
             )}
             {r.hideEmail && (
               <div>
                 <MailX />
-                Your email is hidden
-              </div>
+                {t("Your email is hidden")}</div>
             )}
           </div>
           <div class="two-btn">
             <button class="btn sec" onClick={() => setDel(true)}>
-              Delete link
-            </button>
+              {t("Delete link")}</button>
             <button class="btn" onClick={onDone}>
-              Done
-            </button>
+              {t("Done")}</button>
           </div>
         </div>
       )}

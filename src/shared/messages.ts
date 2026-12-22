@@ -3,6 +3,8 @@
 import type { Draft, FullItem, ServerInfo, ShareOptions, SharePolicy, ShareRow } from '../core';
 import type { GenOptions } from '../core/generator';
 import type { Captured } from './fields';
+import type { Lang } from './i18n';
+import { t } from './i18n';
 import type { SiteRule } from './rules';
 import type { SetupSeen } from './twofa';
 import type { GenFor, IndexItem, PendingSave, PendingTotp, Settings, TeachState } from './store';
@@ -91,7 +93,7 @@ export interface Api {
   surfaceAct: [{ token: string; act: 'size' | 'close' | 'teach' | 'hide'; w?: number; h?: number }, void];
   promptData: [{ token: string }, PromptData];
   promptAct: [{ token: string; act: 'save' | 'notnow' | 'never' | 'undo' | 'unlock'; username?: string; password?: string; folderId?: string | null }, PromptData];
-  teachData: [{ token: string }, { site: string; server: string | null; state: TeachState }];
+  teachData: [{ token: string }, { site: string; server: string | null; state: TeachState; lang: Lang }];
   teachAct: [{ token: string; act: 'back' | 'save' | 'cancel' | 'undo' | 'done' }, void];
   /** From the popup: start "teach this site" on the page. */
   startTeach: [{ tabId: number }, { ok: boolean }];
@@ -132,6 +134,8 @@ export interface MenuData {
   totp: Record<string, string>;
   server: string | null;
   theme: Settings['theme'];
+  /** Interface language setting, so the frame can translate itself like the popup does. */
+  lang: Lang;
   /** On a password box: what to generate for, and the generator's remembered choices. */
   gen: (GenFor & { options: GenOptions }) | null;
   /** The newest password generated on this site that no login holds yet. */
@@ -148,6 +152,7 @@ export interface PromptData {
   itemName: string | null;
   folders: Folder[];
   theme: Settings['theme'];
+  lang: Lang;
   /** The account's server, for the site's favicon. */
   server: string | null;
   /** Set when the last action failed. */
@@ -168,6 +173,7 @@ export interface TotpData {
   code: string | null;
   filled: boolean;
   theme: Settings['theme'];
+  lang: Lang;
   server: string | null;
   error?: string;
 }
@@ -200,6 +206,7 @@ export interface CsHello {
   /** A save prompt waiting for this tab (after the page changed). */
   prompt: string | null;
   theme: Settings['theme'];
+  lang: Lang;
 }
 
 /** Worker -> content script (chrome.tabs.sendMessage). */
@@ -259,7 +266,7 @@ export class RemoteError extends Error {
 
 export async function send<K extends keyof Api>(type: K, ...[data]: Api[K][0] extends void ? [] : [Api[K][0]]): Promise<Api[K][1]> {
   const res = (await chrome.runtime.sendMessage({ type, data })) as Res<K> | undefined;
-  if (!res) throw new RemoteError('NoResponse', 'Litewarden did not answer. Close and reopen the popup.');
+  if (!res) throw new RemoteError('NoResponse', t('Litewarden did not answer. Close and reopen the popup.'));
   if (!res.ok) throw new RemoteError(res.error.name, res.error.message, res.error.data);
   return res.data;
 }

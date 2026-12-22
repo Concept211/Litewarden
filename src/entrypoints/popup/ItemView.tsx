@@ -2,6 +2,7 @@
 // Item view and editor (r4/item): live 2FA code, password strength, websites with their match type, notes;
 // edit with the generator inline; new logins start with the default username and a generated password.
 // A failed save never loses the edit: the form stays open with an error that says what to do.
+import { t } from '../../shared/i18n';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArrowLeft, Copy, CornerDownLeft, ExternalLink, Eye, EyeOff, Plus, RefreshCw, ScanLine, Send, Trash2, TriangleAlert, Wallet as WalletIcon, WandSparkles, X } from 'lucide-preact';
@@ -25,14 +26,14 @@ import { scanTab } from './scanqr';
 import { here } from './where';
 
 const MATCH: Array<[number | null, string]> = [
-  [null, 'Base domain (default)'],
+  [null, 'Base domain'],
   [1, 'Exact host'],
   [2, 'Starts with'],
   [3, 'Exact URL'],
   [4, 'Regular expression'],
   [5, 'Never'],
 ];
-const matchLabel = (m: number | null) => (m == null || m === 0 ? 'Base domain' : (MATCH.find(([k]) => k === m)?.[1] ?? 'Base domain'));
+const matchLabel = (m: number | null) => t(m == null || m === 0 ? 'Base domain' : (MATCH.find(([k]) => k === m)?.[1] ?? 'Base domain'));
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : null);
 const host = (u: string) => u.replace(/^https?:\/\//, '');
@@ -53,6 +54,8 @@ function toDraft(it: FullItem, reprompt: number): Draft {
 
 const pick = (keys: readonly string[], o: Record<string, string | null> | undefined) => Object.fromEntries(keys.map((k) => [k, o?.[k] ?? null])) as Record<string, string | null>;
 const NOUN: Record<number, string> = { [CipherType.Login]: 'login', [CipherType.SecureNote]: 'note', [CipherType.Card]: 'card', [CipherType.Identity]: 'identity' };
+/** Translate an item-type noun ('login', 'wallet', 'item'…) for display. */
+const nounOf = (n: string) => t(n);
 /** A wallet's or an identity's own fields have their own spots on the page; the custom fields list gets the rest. */
 const otherFields = <T,>(fields: T[], at: Partial<Record<string, number>> | null) => (at ? fields.filter((_, i) => !Object.values(at).includes(i)) : fields);
 /** The custom fields that belong to the wallet or identity parts of the page. */
@@ -166,10 +169,10 @@ export function ItemView({
       }
     };
     void tick();
-    const t = setInterval(tick, 1000);
+    const h = setInterval(tick, 1000);
     return () => {
       live = false;
-      clearInterval(t);
+      clearInterval(h);
     };
   }, [secret]);
 
@@ -184,11 +187,11 @@ export function ItemView({
 
   // ----- actions -----
   async function copy(value: string | null | undefined, what: string, sensitive: boolean) {
-    if (!value) return show(`Nothing to copy: the ${what.toLowerCase()} is empty.`);
+    if (!value) return show(t('Nothing to copy: the {what} is empty.', { what: t(what.toLowerCase()) }));
     await navigator.clipboard.writeText(value);
-    if (!sensitive) return show(`${what} copied`);
+    if (!sensitive) return show(t('{what} copied', { what: t(what) }));
     await send('clipboardCopied', { hash: await clipHash(value) });
-    show(`${what} copied`, b.settings.clipboardSeconds);
+    show(t('{what} copied', { what: t(what) }), b.settings.clipboardSeconds);
   }
 
   async function fill(force = false) {
@@ -197,11 +200,11 @@ export function ItemView({
       const r = await send('fill', { tabId: tab.id, id, force });
       if (r.outcome === 'confirm-site') return setSheet('site');
       setSheet(null);
-      if (r.outcome === 'confirm-frame') return show('The form is inside a frame from another site. Fill it from the main list to confirm.');
-      if (r.outcome === 'blocked-page') return show("Litewarden can't fill on this page.");
-      if (r.outcome === 'no-fields') return show('No login form found on this page. Use the copy buttons instead.');
-      if (r.outcome === 'reprompt') return show('Type your master password first.');
-      if (b.popout) return show(`Filled ${detail?.item.login?.username ?? ''}`);
+      if (r.outcome === 'confirm-frame') return show(t('The form is inside a frame from another site. Fill it from the main list to confirm.'));
+      if (r.outcome === 'blocked-page') return show(t("Litewarden can't fill on this page."));
+      if (r.outcome === 'no-fields') return show(t('No login form found on this page. Use the copy buttons instead.'));
+      if (r.outcome === 'reprompt') return show(t('Type your master password first.'));
+      if (b.popout) return show(t('Filled {username}', { username: detail?.item.login?.username ?? '' }));
       window.close();
     } catch (e) {
       show((e as RemoteError).message);
@@ -214,7 +217,7 @@ export function ItemView({
     try {
       const r = await send('launch', { id, tabId: tab?.id });
       setSheet(null);
-      if (b.popout) return show(`Opening ${r.host}`);
+      if (b.popout) return show(t('Opening {host}', { host: r.host }));
       window.close();
     } catch (e) {
       show((e as RemoteError).message);
@@ -223,10 +226,10 @@ export function ItemView({
 
   /** Read the 2FA setup QR code showing on the page into the 2FA field. */
   async function scan() {
-    const r = await scanTab(tab).catch(() => ({ ok: false as const, message: "Couldn't read the page. Try again." }));
+    const r = await scanTab(tab).catch(() => ({ ok: false as const, message: t("Couldn't read the page. Try again.") }));
     if (!r.ok) return show(r.message);
     setLogin({ totp: r.uri });
-    show(r.label ? `2FA key added: ${r.label}` : '2FA key added');
+    show(r.label ? t('2FA key added: {label}', { label: r.label }) : t('2FA key added'));
   }
 
   async function save() {
@@ -244,13 +247,13 @@ export function ItemView({
     setErr(null);
     try {
       const r = await send('saveItem', { id, draft: draft_ });
-      const host = b.account?.server ? b.account.server.replace(/^https?:\/\//, '') : 'the server';
+      const host = b.account?.server ? b.account.server.replace(/^https?:\/\//, '') : t('the server');
       setId(r.id);
       await load(r.id);
       setMode('view');
       setGenOpen(false);
       setReveal(false);
-      show(`Saved to ${host}`);
+      show(t('Saved to {host}', { host }));
     } catch (e) {
       if ((e as RemoteError).name === 'RepromptNeeded') setDetail((d) => d && { ...d, locked: true });
       else setErr((e as RemoteError).message);
@@ -266,7 +269,7 @@ export function ItemView({
     setDraft((d) => d && noteToWallet(d, chk));
     bodyRef.current?.scrollTo({ top: 0 });
     setTimeout(() => document.getElementById('f-address')?.focus(), 0);
-    show('Now a wallet. Check the boxes, then Save.');
+    show(t('Now a wallet. Check the boxes, then Save.'));
   }
 
   async function trash() {
@@ -274,7 +277,7 @@ export function ItemView({
     setBusy(true);
     try {
       await send('trashItem', { id });
-      onBack(`Moved “${draft?.name ?? 'the item'}” to the trash`);
+      onBack(t('Moved “{name}” to the trash', { name: draft?.name ?? t('the item') }));
     } catch (e) {
       setSheet(null);
       setErr((e as RemoteError).message);
@@ -346,10 +349,10 @@ export function ItemView({
     return (
       <div class="scr">
         <div class="hdr">
-          <button class="ib" aria-label="Back" title="Back" onClick={() => onBack()}>
+          <button class="ib" aria-label={t("Back")} title={t("Back")} onClick={() => onBack()}>
             <ArrowLeft />
           </button>
-          <h1>Item</h1>
+          <h1>{t("Item")}</h1>
         </div>
         <div class="body">
           <div class="note warn" role="alert">
@@ -363,10 +366,10 @@ export function ItemView({
     return (
       <div class="scr" aria-busy="true">
         <div class="hdr">
-          <button class="ib" aria-label="Back" title="Back" onClick={() => onBack()}>
+          <button class="ib" aria-label={t("Back")} title={t("Back")} onClick={() => onBack()}>
             <ArrowLeft />
           </button>
-          <h1 class="muted">Opening…</h1>
+          <h1 class="muted">{t("Opening…")}</h1>
         </div>
       </div>
     );
@@ -380,34 +383,33 @@ export function ItemView({
     const wallet = it.type === CipherType.SecureNote ? walletOf(it.fields) : null;
     const noun = wallet ? 'wallet' : (NOUN[it.type] ?? 'item');
     const unlock = () => void load(it.id);
-    const meta = [detail!.folderName ? `Folder: ${detail!.folderName}` : 'No folder', detail!.revisionDate && `Edited ${fmtDate(detail!.revisionDate)}`, detail!.creationDate && `Created ${fmtDate(detail!.creationDate)}`].filter(Boolean).join(' · ');
+    const meta = [detail!.folderName ? t('Folder: {name}', { name: detail!.folderName }) : t('No folder'), detail!.revisionDate && t('Edited {date}', { date: fmtDate(detail!.revisionDate) ?? '' }), detail!.creationDate && t('Created {date}', { date: fmtDate(detail!.creationDate) ?? '' })].filter(Boolean).join(' · ');
     const canFill = isLogin && !locked && !!tab && !!tabHost;
     const go = l ? launchUrl(l.uris)?.hostname.replace(/^www\./, '') : undefined;
     return (
       <div class="scr item">
         <div class="hdr">
-          <button class="ib" aria-label="Back" title="Back (Esc)" onClick={() => onBack()}>
+          <button class="ib" aria-label={t("Back")} title={t("Back (Esc)")} onClick={() => onBack()}>
             <ArrowLeft />
           </button>
           <Tile item={tileItem({ type: it.type, name: it.name, uris: l?.uris ?? [], brand: it.card?.brand, wallet })} />
           <h1>{it.name}</h1>
           {/* Not a wallet's keys, and not an organization item the user may only view. */}
           {detail!.canEdit && !locked && !wallet && (
-            <button class="ib" title="Share by secure link" aria-label="Share" onClick={() => onShare(it.id)}>
+            <button class="ib" title={t("Share by secure link")} aria-label={t("Share")} onClick={() => onShare(it.id)}>
               <Send />
             </button>
           )}
           {detail!.canEdit && !locked && (
             <button class="btn sec" onClick={() => setMode('edit')}>
-              Edit
-            </button>
+              {t("Edit")}</button>
           )}
         </div>
         <div class="body" ref={bodyRef}>
           {detail!.orgName && (
             <div class="note">
               <div>
-                In <b>{detail!.orgName}</b>.{detail!.canEdit ? ' Changes are shared with the organization.' : " You can view it but not change it."}
+                {t("In")} <b>{detail!.orgName}</b>{detail!.canEdit ? t('. Changes are shared with the organization.') : t('. You can view it but not change it.')}
               </div>
             </div>
           )}
@@ -416,8 +418,8 @@ export function ItemView({
             <RepromptBox
               id={it.id}
               closed={!!wallet}
-              title={wallet ? 'Private key and seed phrase' : 'Asks for your master password'}
-              text={wallet ? 'Hidden. Type your master password to show or copy them.' : `This ${noun} asks for your master password before showing, copying or filling it.`}
+              title={wallet ? t('Private key and seed phrase') : t('Asks for your master password')}
+              text={wallet ? t('Hidden. Type your master password to show or copy them.') : t('This {noun} asks for your master password before showing, copying or filling it.', { noun: nounOf(noun) })}
               onDone={unlock}
             />
           ) : (
@@ -426,23 +428,23 @@ export function ItemView({
           {l && (
             <>
               <div class="group">
-                <Kv label="Username" actions={<button class="ib" aria-label="Copy username" title="Copy username" onClick={() => copy(l.username, 'Username', false)}><Copy /></button>}>
-                  <div>{l.username || <span class="muted">None</span>}</div>
+                <Kv label={t("Username")} actions={<button class="ib" aria-label={t("Copy username")} title={t("Copy username")} onClick={() => copy(l.username, 'Username', false)}><Copy /></button>}>
+                  <div>{l.username || <span class="muted">{t("None")}</span>}</div>
                 </Kv>
                 <Kv
-                  label="Password"
+                  label={t("Password")}
                   actions={
                     <>
-                      <button class="ib" aria-label={reveal ? 'Hide password' : 'Show password'} title={`${reveal ? 'Hide' : 'Show'} password (Alt R)`} onClick={() => setReveal(!reveal)}>
+                      <button class="ib" aria-label={reveal ? t('Hide password') : t('Show password')} title={t('{action} password (Alt R)', { action: reveal ? t('Hide') : t('Show') })} onClick={() => setReveal(!reveal)}>
                         {reveal ? <EyeOff /> : <Eye />}
                       </button>
-                      <button class="ib" aria-label="Copy password" title="Copy password" onClick={() => copy(l.password, 'Password', true)}>
+                      <button class="ib" aria-label={t("Copy password")} title={t("Copy password")} onClick={() => copy(l.password, 'Password', true)}>
                         <Copy />
                       </button>
                     </>
                   }
                 >
-                  <div class="mono pw">{l.password ? (reveal ? l.password : '•'.repeat(Math.min(24, l.password.length))) : <span class="muted">None</span>}</div>
+                  <div class="mono pw">{l.password ? (reveal ? l.password : '•'.repeat(Math.min(24, l.password.length))) : <span class="muted">{t("None")}</span>}</div>
                   {l.password && (
                     <div class={`meter s${pwStrength.score}`} aria-hidden="true">
                       <i />
@@ -454,12 +456,12 @@ export function ItemView({
                 </Kv>
                 {l.totp && (
                   <Kv
-                    label="2FA code"
+                    label={t("2FA code")}
                     actions={
                       <>
                         <span class="secs">{secs}</span>
                         <span class={`ring big-ring${secs <= 5 ? ' low' : ''}`} style={{ '--t': secs / 30 }} />
-                        <button class="ib" aria-label="Copy 2FA code" title="Copy 2FA code" onClick={() => copy(code, '2FA code', true)}>
+                        <button class="ib" aria-label={t("Copy 2FA code")} title={t("Copy 2FA code")} onClick={() => copy(code, '2FA code', true)}>
                           <Copy />
                         </button>
                       </>
@@ -471,12 +473,12 @@ export function ItemView({
               </div>
               {l.password && (
                 <p class="meta">
-                  {pwStrength.label} password: {l.password.length} characters{detail!.passwordHistoryCount ? `. ${detail!.passwordHistoryCount} older ${detail!.passwordHistoryCount === 1 ? 'password' : 'passwords'} kept in the history.` : '.'}
+                  {t(pwStrength.label)}  {t("password:")} {l.password.length}  {t("characters")}{detail!.passwordHistoryCount ? `. ${t('{n} older {word} kept in the history.', { n: detail!.passwordHistoryCount, word: t(detail!.passwordHistoryCount === 1 ? 'password' : 'passwords') })}` : '.'}
                 </p>
               )}
               {l.uris.length > 0 && (
                 <>
-                  <div class="g-title">Websites</div>
+                  <div class="g-title">{t("Websites")}</div>
                   <div class="group">
                     {l.uris.map((u) => {
                       const p = parseLoose(u.uri);
@@ -484,12 +486,12 @@ export function ItemView({
                         <Kv
                           label={
                             <>
-                              Website<span class="pill">{matchLabel(u.match)}</span>
+                              {t("Website")}<span class="pill">{matchLabel(u.match)}</span>
                             </>
                           }
                           actions={
                             p && (
-                              <button class="ib" aria-label={`Open ${p.host}`} title={`Open ${p.host} in a new tab`} onClick={() => void chrome.tabs.create({ url: p.href })}>
+                              <button class="ib" aria-label={t('Open {host}', { host: p.host })} title={t('Open {host} in a new tab', { host: p.host })} onClick={() => void chrome.tabs.create({ url: p.href })}>
                                 <ExternalLink />
                               </button>
                             )
@@ -508,13 +510,13 @@ export function ItemView({
           {it.type === CipherType.Identity && it.identity && <IdentityView identity={it.identity} fields={it.fields} copy={(v, w, sens) => void copy(v, w, sens)} />}
           {it.notes && (
             <>
-              <div class="g-title">Notes</div>
+              <div class="g-title">{t("Notes")}</div>
               <div class="group">
                 <div class="kv">
                   <div class="k">
                     <div class="notes-text">{it.notes}</div>
                   </div>
-                  <button class="ib" aria-label="Copy notes" title="Copy notes" onClick={() => copy(it.notes, 'Notes', false)}>
+                  <button class="ib" aria-label={t("Copy notes")} title={t("Copy notes")} onClick={() => copy(it.notes, 'Notes', false)}>
                     <Copy />
                   </button>
                 </div>
@@ -528,38 +530,36 @@ export function ItemView({
           <div class="dock">
             <button class="btn wide" onClick={() => fill()}>
               <CornerDownLeft />
-              Fill on {tabHost}
+              {t("Fill on")}{tabHost}
             </button>
           </div>
         )}
         <Toast t={toast} onDone={hide} />
         {sheet === 'site' && (
           <div class="sheet" onClick={(e) => e.target === e.currentTarget && setSheet(null)}>
-            <div class="h-card" role="dialog" aria-label="Confirm fill">
+            <div class="h-card" role="dialog" aria-label={t("Confirm fill")}>
               <div class="h-head">
                 <b>
-                  Fill on <Site host={tabHost} />?
+                  {t("Fill on")}<Site host={tabHost} />?
                 </b>
               </div>
               <p>
-                This login is saved for {l?.uris[0] ? <Site host={host(l.uris[0].uri)} /> : 'another site'}, not <Site host={tabHost} />.
+                {t("This login is saved for")} {l?.uris[0] ? <Site host={host(l.uris[0].uri)} /> : t('another site')}{t(", not")} <Site host={tabHost} />.
               </p>
               {go ? (
                 <div class="c-actions stack">
-                  <button class="c-ok c-go" title={`Open ${go} in a new tab and fill it`} onClick={() => void launch()}>
-                    Open {go}
+                  <button class="c-ok c-go" title={t('Open {host} in a new tab and fill it', { host: go })} onClick={() => void launch()}>
+                    {t("Open")}{go}
                   </button>
                   <button class="c-cancel" onClick={() => setSheet(null)}>
-                    Cancel
-                  </button>
-                  <button onClick={() => fill(true)}>Fill here</button>
+                    {t("Cancel")}</button>
+                  <button onClick={() => fill(true)}>{t("Fill here")}</button>
                 </div>
               ) : (
                 <div class="c-actions">
-                  <button onClick={() => setSheet(null)}>Cancel</button>
+                  <button onClick={() => setSheet(null)}>{t("Cancel")}</button>
                   <button class="c-ok" onClick={() => fill(true)}>
-                    Fill anyway
-                  </button>
+                    {t("Fill anyway")}</button>
                 </div>
               )}
             </div>
@@ -573,7 +573,7 @@ export function ItemView({
   const l = draft.login;
   const draftWallet = draft.type === CipherType.SecureNote ? walletOf(draft.fields) : null;
   const noun = draftWallet ? 'wallet' : (NOUN[draft.type] ?? 'item');
-  const title = `${isNew ? 'New' : 'Edit'} ${noun}`;
+  const title = t(isNew ? 'New {noun}' : 'Edit {noun}', { noun: nounOf(noun) });
   const setName = (v: string) => (setDraft({ ...draft, name: v }), setNameErr(null));
   const isCard = draft.type === CipherType.Card && !!draft.card;
   const isId = draft.type === CipherType.Identity && !!draft.identity;
@@ -583,13 +583,13 @@ export function ItemView({
     return (
       <div class="scr item">
         <div class="hdr">
-          <button type="button" class="ib" aria-label="Back" title="Back (Esc)" onClick={() => onBack()}>
+          <button type="button" class="ib" aria-label={t("Back")} title={t("Back (Esc)")} onClick={() => onBack()}>
             <ArrowLeft />
           </button>
           <h1>{title}</h1>
         </div>
         <div class="body" ref={bodyRef}>
-          <RepromptBox id={id!} title="Type your master password" text={`Your changes to this ${noun} are kept. Type your master password to see them and save.`} onDone={() => void load(id!, draft)} />
+          <RepromptBox id={id!} title={t("Type your master password")} text={t('Your changes to this {noun} are kept. Type your master password to see them and save.', { noun: nounOf(noun) })} onDone={() => void load(id!, draft)} />
         </div>
       </div>
     );
@@ -603,13 +603,12 @@ export function ItemView({
         }}
       >
         <div class="hdr">
-          <button type="button" class="ib" aria-label="Cancel" title="Cancel (Esc)" onClick={leaveEdit}>
+          <button type="button" class="ib" aria-label={t("Cancel")} title={t("Cancel (Esc)")} onClick={leaveEdit}>
             <X />
           </button>
           <h1>{title}</h1>
-          <Busy busy={busy} label="Saving" class="btn" type="submit">
-            Save
-          </Busy>
+          <Busy busy={busy} label={t("Saving")} class="btn" type="submit">
+            {t("Save")}</Busy>
         </div>
         <div class="body" ref={bodyRef}>
           {err && (
@@ -634,7 +633,7 @@ export function ItemView({
             />
           ) : (
             <label class={`field${nameErr ? ' err' : ''}`}>
-              <span class="l">Name</span>
+              <span class="l">{t("Name")}</span>
               <span class="inp">
                 <input id="f-name" value={draft.name} maxLength={1000} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
               </span>
@@ -644,120 +643,116 @@ export function ItemView({
           {!isNew && !draftWallet && draft.type === CipherType.SecureNote && (
             <button type="button" class="btn ghost add" onClick={() => void makeWallet()}>
               <WalletIcon />
-              Turn into a wallet
-            </button>
+              {t("Turn into a wallet")}</button>
           )}
           {l && (
             <>
               <label class="field">
-                <span class="l">Username</span>
+                <span class="l">{t("Username")}</span>
                 <span class="inp">
                   <input id="f-user" value={l.username ?? ''} autocomplete="off" spellcheck={false} onInput={(e) => setLogin({ username: (e.currentTarget as HTMLInputElement).value })} />
                 </span>
               </label>
               <div class="field">
                 <span class="l">
-                  Password<small>{l.password ? `${pwStrength.label}, ${l.password.length} characters` : ''}</small>
+                  {t("Password")}<small>{l.password ? t('{strength}, {n} characters', { strength: t(pwStrength.label), n: l.password.length }) : ''}</small>
                 </span>
                 <span class="inp">
                   <input
                     id="f-pw"
                     class="mono"
                     {...({ type: reveal ? 'text' : 'password' } as Record<string, string>)}
-                    aria-label="Password"
+                    aria-label={t("Password")}
                     value={l.password ?? ''}
                     autocomplete="new-password"
                     spellcheck={false}
                     onInput={(e) => setLogin({ password: (e.currentTarget as HTMLInputElement).value })}
                   />
-                  <button type="button" class="ib" aria-label={reveal ? 'Hide password' : 'Show password'} title={`${reveal ? 'Hide' : 'Show'} password (Alt R)`} onClick={() => setReveal(!reveal)}>
+                  <button type="button" class="ib" aria-label={reveal ? t('Hide password') : t('Show password')} title={t('{action} password (Alt R)', { action: reveal ? t('Hide') : t('Show') })} onClick={() => setReveal(!reveal)}>
                     {reveal ? <EyeOff /> : <Eye />}
                   </button>
-                  <button type="button" class={`ib${genOpen ? ' on' : ''}`} aria-label="Generate a password" aria-expanded={genOpen} title="Generate a password" onClick={() => (setGenOpen(!genOpen), setGenPw(generatePassword(gen)))}>
+                  <button type="button" class={`ib${genOpen ? ' on' : ''}`} aria-label={t("Generate a password")} aria-expanded={genOpen} title={t("Generate a password")} onClick={() => (setGenOpen(!genOpen), setGenPw(generatePassword(gen)))}>
                     <WandSparkles />
                   </button>
                 </span>
                 {genOpen && (
-                  <div class="gen" role="group" aria-label="Password generator">
+                  <div class="gen" role="group" aria-label={t("Password generator")}>
                     <div class="pv" aria-live="polite">
                       {genPw}
                     </div>
                     <div class="r">
-                      <label for="g-len">Length</label>
+                      <label for="g-len">{t("Length")}</label>
                       <input type="range" id="g-len" min={GEN_MIN} max={GEN_MAX} value={gen.length} onInput={(e) => changeGen({ length: Number((e.currentTarget as HTMLInputElement).value) })} />
                       <span class="n">{gen.length}</span>
                     </div>
                     <div class="r">
-                      <span>Symbols ! # $ %</span>
-                      <Switch on={gen.symbols} label="Symbols" onChange={(v) => changeGen({ symbols: v })} />
+                      <span>{t("Symbols ! # $ %")}</span>
+                      <Switch on={gen.symbols} label={t("Symbols")} onChange={(v) => changeGen({ symbols: v })} />
                     </div>
                     <div class="r">
-                      <span>Avoid look-alikes (l 1 I 0 O)</span>
-                      <Switch on={gen.avoidAmbiguous} label="Avoid look-alikes" onChange={(v) => changeGen({ avoidAmbiguous: v })} />
+                      <span>{t("Avoid look-alikes (l 1 I 0 O)")}</span>
+                      <Switch on={gen.avoidAmbiguous} label={t("Avoid look-alikes")} onChange={(v) => changeGen({ avoidAmbiguous: v })} />
                     </div>
                     <div class="acts">
                       <button type="button" class="btn sec" onClick={() => setGenPw(generatePassword(gen))}>
                         <RefreshCw />
-                        New
-                      </button>
+                        {t('Regenerate')}</button>
                       <button
                         type="button"
                         class="btn"
                         onClick={() => {
                           setLogin({ password: genPw });
                           setGenOpen(false);
-                          show('New password set. Save to keep it');
+                          show(t('New password set. Save to keep it'));
                         }}
                       >
-                        Use this password
-                      </button>
+                        {t("Use this password")}</button>
                     </div>
                   </div>
                 )}
               </div>
               <label class="field">
                 <span class="l">
-                  2FA secret<small>Key or otpauth:// link</small>
+                  {t("2FA secret")}<small>{t("Key or otpauth:// link")}</small>
                 </span>
                 <span class="inp">
-                  <input id="f-totp" class="mono" value={l.totp ?? ''} autocomplete="off" spellcheck={false} placeholder="Optional" onInput={(e) => setLogin({ totp: (e.currentTarget as HTMLInputElement).value })} />
-                  <button type="button" class="ib" aria-label="Scan the QR code on the page" title="Scan the 2FA QR code showing on the page" onClick={() => void scan()}>
+                  <input id="f-totp" class="mono" value={l.totp ?? ''} autocomplete="off" spellcheck={false} placeholder={t("Optional")} onInput={(e) => setLogin({ totp: (e.currentTarget as HTMLInputElement).value })} />
+                  <button type="button" class="ib" aria-label={t("Scan the QR code on the page")} title={t("Scan the 2FA QR code showing on the page")} onClick={() => void scan()}>
                     <ScanLine />
                   </button>
                 </span>
               </label>
               <div class="field">
-                <span class="l">Websites</span>
+                <span class="l">{t("Websites")}</span>
                 <div class="group">
                   {l.uris.map((u, i) => (
                     <div class="uri">
                       <span class="inp">
-                        <input aria-label={`Website ${i + 1}`} value={u.uri} placeholder="https://example.com" spellcheck={false} onInput={(e) => setUri(i, { uri: (e.currentTarget as HTMLInputElement).value })} />
+                        <input aria-label={t('Website {n}', { n: i + 1 })} value={u.uri} placeholder={t("https://example.com")} spellcheck={false} onInput={(e) => setUri(i, { uri: (e.currentTarget as HTMLInputElement).value })} />
                       </span>
-                      <select class="sel" aria-label={`Match for website ${i + 1}`} value={u.match == null ? '' : String(u.match)} onChange={(e) => setUri(i, { match: (e.currentTarget as HTMLSelectElement).value === '' ? null : Number((e.currentTarget as HTMLSelectElement).value) })}>
+                      <select class="sel" aria-label={t('Match for website {n}', { n: i + 1 })} value={u.match == null ? '' : String(u.match)} onChange={(e) => setUri(i, { match: (e.currentTarget as HTMLSelectElement).value === '' ? null : Number((e.currentTarget as HTMLSelectElement).value) })}>
                         {MATCH.map(([k, label]) => (
-                          <option value={k == null ? '' : String(k)}>{label.replace(' (default)', '')}</option>
+                          <option value={k == null ? '' : String(k)}>{t(label)}</option>
                         ))}
-                        {u.match === 0 && <option value="0">Base domain</option>}
+                        {u.match === 0 && <option value="0">{t("Base domain")}</option>}
                       </select>
-                      <button type="button" class="ib" aria-label={`Remove website ${i + 1}`} title="Remove" onClick={() => setLogin({ uris: l.uris.filter((_, k) => k !== i) })}>
+                      <button type="button" class="ib" aria-label={t('Remove website {n}', { n: i + 1 })} title={t("Remove")} onClick={() => setLogin({ uris: l.uris.filter((_, k) => k !== i) })}>
                         <X />
                       </button>
                     </div>
                   ))}
-                  {!l.uris.length && <div class="uri muted">No websites. Litewarden only offers this login where you add one.</div>}
+                  {!l.uris.length && <div class="uri muted">{t("No websites. Litewarden only offers this login where you add one.")}</div>}
                 </div>
                 <button type="button" class="btn ghost add" onClick={() => setLogin({ uris: [...l.uris, { uri: !l.uris.length && tab && /^https?:/.test(tab.url) ? new URL(tab.url).origin : '', match: null }] })}>
                   <Plus />
-                  Add website
-                </button>
+                  {t("Add website")}</button>
               </div>
             </>
           )}
           <label class="field">
-            <span class="l">Folder</span>
+            <span class="l">{t("Folder")}</span>
             <select class="sel full" id="f-folder" value={draft.folderId ?? ''} onChange={(e) => setDraft({ ...draft, folderId: (e.currentTarget as HTMLSelectElement).value || null })}>
-              <option value="">No folder</option>
+              <option value="">{t("No folder")}</option>
               {folderList.map((f) => (
                 <option value={f.id}>{f.name}</option>
               ))}
@@ -765,13 +760,13 @@ export function ItemView({
           </label>
           <div class="swrow">
             <div>
-              <b>Ask for master password</b>
-              <small>Before showing, copying or filling its secrets</small>
+              <b>{t("Ask for master password")}</b>
+              <small>{t("Before showing, copying or filling its secrets")}</small>
             </div>
-            <Switch on={draft.reprompt === 1} label="Ask for master password" onChange={(v) => setDraft((d) => (d ? { ...d, reprompt: v ? 1 : 0 } : d))} />
+            <Switch on={draft.reprompt === 1} label={t("Ask for master password")} onChange={(v) => setDraft((d) => (d ? { ...d, reprompt: v ? 1 : 0 } : d))} />
           </div>
           <label class="field">
-            <span class="l">Notes</span>
+            <span class="l">{t("Notes")}</span>
             <span class="inp ta">
               <textarea id="f-notes" value={draft.notes ?? ''} rows={draft.type === CipherType.SecureNote ? 10 : 4} onInput={(e) => setDraft({ ...draft, notes: (e.currentTarget as HTMLTextAreaElement).value })} />
             </span>
@@ -791,7 +786,7 @@ export function ItemView({
           {!isNew && (
             <button type="button" class="danger-link" onClick={() => setSheet('delete')}>
               <Trash2 />
-              Delete this {noun}
+              {t('Delete this {noun}', { noun: nounOf(noun) })}
             </button>
           )}
         </div>
@@ -799,33 +794,30 @@ export function ItemView({
       <Toast t={toast} onDone={hide} />
       {sheet === 'delete' && (
         <div class="sheet" onClick={(e) => e.target === e.currentTarget && setSheet(null)}>
-          <div class="h-card" role="dialog" aria-label="Delete">
+          <div class="h-card" role="dialog" aria-label={t("Delete")}>
             <div class="h-head">
-              <b>Delete {draft.name || 'this item'}?</b>
+              <b>{t('Delete {name}?', { name: draft.name || t('this item') })}</b>
             </div>
-            <p>It moves to the trash on {b.account ? host(b.account.server) : 'your server'}. You can restore it from the web vault for 30 days.</p>
+            <p>{t('It moves to the trash on {server}. You can restore it from the web vault for 30 days.', { server: b.account ? host(b.account.server) : t('your server') })}</p>
             <div class="c-actions">
               <button class="btn sec" onClick={() => setSheet(null)}>
-                Cancel
-              </button>
-              <Busy busy={busy} label="Deleting" class="btn danger" onClick={trash}>
-                Delete
-              </Busy>
+                {t("Cancel")}</button>
+              <Busy busy={busy} label={t("Deleting")} class="btn danger" onClick={trash}>
+                {t("Delete")}</Busy>
             </div>
           </div>
         </div>
       )}
       {sheet === 'discard' && (
         <div class="sheet" onClick={(e) => e.target === e.currentTarget && setSheet(null)}>
-          <div class="h-card" role="dialog" aria-label="Discard changes">
+          <div class="h-card" role="dialog" aria-label={t("Discard changes")}>
             <div class="h-head">
-              <b>Discard your changes?</b>
+              <b>{t("Discard your changes?")}</b>
             </div>
-            <p>{isNew ? `This ${noun} hasn’t been saved yet.` : 'The item stays as it was before you opened the editor.'}</p>
+            <p>{isNew ? t('This {noun} hasn’t been saved yet.', { noun: nounOf(noun) }) : t('The item stays as it was before you opened the editor.')}</p>
             <div class="c-actions">
               <button class="btn sec" onClick={() => setSheet(null)}>
-                Keep editing
-              </button>
+                {t("Keep editing")}</button>
               <button
                 class="btn danger"
                 onClick={() => {
@@ -837,8 +829,7 @@ export function ItemView({
                   setMode('view');
                 }}
               >
-                Discard
-              </button>
+                {t("Discard")}</button>
             </div>
           </div>
         </div>
