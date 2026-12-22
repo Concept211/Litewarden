@@ -440,9 +440,13 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
     if (window !== window.top || prompt?.token === token || opening === token || held?.token === token) return;
     opening = token;
     let signIn = false;
+    let show = () => openPrompt(token);
     try {
       if (!activating) await activate();
-      signIn = !!(await cs('cs:open', { kind: 'prompt', token })).signIn;
+      const r = await cs('cs:open', { kind: 'prompt', token });
+      signIn = !!r.signIn;
+      // Locked, and this login is already saved: nothing shows, the worker only learns that the sign-in went through.
+      if (r.quiet) show = () => void cs('cs:landed', { token }).then((x) => x.show && openPrompt(token)).catch(() => {});
     } catch {
       return;
     } finally {
@@ -459,12 +463,12 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         // Gone twice in a row: an app that re-renders its form doesn't count.
         if (++gone < 2) return;
         unhold();
-        openPrompt(token);
+        show();
       };
       held = { token, timer: window.setInterval(tick, 400) };
       return;
     }
-    openPrompt(token);
+    show();
   }
 
   function unhold() {

@@ -201,6 +201,9 @@ Change the two Chrome-wide shortcuts at `chrome://extensions/shortcuts`.
 - **End-to-end encrypted**, the same way as the official clients. Your server only sees ciphertext.
 - **Nothing decrypted touches the disk** by default. The unlocked key and the search index stay in the browser's
   session memory and are dropped when the browser closes.
+- **Quiet while locked.** Signing in to a site you've already saved doesn't bring up a save card, even when Litewarden is
+  locked. It checks one-way fingerprints kept in memory, not a readable list. If the password changed, it asks after
+  you unlock.
 - **Your server only.** No telemetry, no analytics, no outside services. Even site icons come from your own server.
 - **No remote code.** Everything ships in the package, under a strict content security policy.
 - **Clipboard** copies are cleared after 30 seconds (you can change this), unless you've copied something newer.

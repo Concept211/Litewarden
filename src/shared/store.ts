@@ -237,6 +237,36 @@ export interface PendingSave {
   state: 'ask' | 'saved' | 'never';
 }
 
+/** What answers "is this login saved?" while locked (background/known.ts). Memory only, and nothing in it is readable. */
+export interface KnownLogins {
+  /** The fingerprints' own random HMAC key (base64). */
+  key: string;
+  /** One per saved website and username. */
+  prints: string[];
+  /** Seals a sign-in while locked. */
+  pub: string;
+  /** Opens it: encrypted with the user key. */
+  priv: string;
+}
+
+export interface SealedLogin {
+  epk: string;
+  iv: string;
+  ct: string;
+}
+
+/**
+ * A sign-in to a login that was already saved, made while locked. No card shows; the next unlock checks whether its
+ * password changed. Memory only, and the site, username and password are in the sealed part.
+ */
+export interface QuietSave {
+  tabId: number;
+  created: number;
+  /** The login form went away after the submit, so the password was most likely right. */
+  landed: boolean;
+  box: SealedLogin;
+}
+
 /** A 2FA key seen on a site's setup page, waiting for the user to add it. Memory only. */
 export interface PendingTotp {
   tabId: number;
@@ -295,6 +325,11 @@ export interface SessionStore {
   surfaces?: Record<string, Surface>;
   /** Save prompts waiting for an answer, by token. */
   pendingSaves?: Record<string, PendingSave>;
+  /** Kept through a lock on purpose; removed on log out. */
+  known?: KnownLogins;
+  /** Usernames looked up in it since the last unlock, per site. Both are fingerprints. */
+  knownNames?: Record<string, string[]>;
+  quietSaves?: Record<string, QuietSave>;
   /** 2FA keys seen on setup pages, by token. */
   pendingTotps?: Record<string, PendingTotp>;
   /** Two-step logins: the username typed on page 1, by tab, for the password page. */

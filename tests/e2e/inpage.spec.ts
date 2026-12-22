@@ -4,7 +4,7 @@
 // "never for this site", saving while locked, an SPA login over fetch, and "teach this site" end to end.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { CORPUS_PORT, e2eCreds } from './accounts';
 import { EXT, expect, test } from './fixtures';
 import { finishFirstRun, shot, signIn, signOut, watchErrors, budget } from './helpers';
@@ -38,7 +38,7 @@ test.beforeAll(async ({ popup, ctx }) => {
 });
 test.afterAll(async () => {
   // 46 items a run add up and slow every later test on this server. Here, not in the test: each delete pushes to the worker.
-  await deleteItems(/^(A many \d\d|Zz the one|Known known\d+-.*|dash(1280|420|340)-.*)$/);
+  await deleteItems(/^(A many \d\d|Zz the one|Known quiet-.*|dash(1280|420|340)-.*)$/);
   await deleteFolder('E2E Save bar'); // popup.spec counts the account's folders
   if (errors.length) console.log('console errors:\n' + errors.join('\n'));
   expect(errors, 'console errors').toEqual([]);
@@ -486,37 +486,162 @@ test('saving while locked: "Unlock to save", unlock, then save', async ({ ctx, p
   await p.close();
 });
 
-for (const [what, saved, submitted, title] of [
-  ['already saved', 'Known-Pa55', 'Known-Pa55', null],
-  ['saved with another password', 'Known-OLD', 'Known-NEW', 'Update password for'],
-  ['saved on another device since the lock', 'Known-Pa55', 'Known-Pa55', null],
-] as const) {
-  test(`submitted while locked, ${what}: after the unlock it is never offered as new`, async ({ ctx, popup }) => {
-    // Regression: nothing syncs while locked, and the unlock compared with this device's old copy, once. A login saved
-    // elsewhere since then was offered as new, and Save made a second one.
-    const elsewhere = what.includes('another device');
-    const host = `known${what.length}-${RUN}`;
-    const user = `known-${RUN}`; // the same on all three sites, which share a domain: an update must pick this site's
-    const make = () => createLogins([{ name: `Known ${host}`, username: user, password: saved, uri: SAVE(host, '') }]);
+test.describe('submitted while locked', () => {
+  const PW = 'Known-Pa55';
+  const user = `known-${RUN}`; // the same on every site here, which share a domain: an update must pick this site's
+  const unlockIn = async (u: Page) => {
+    await u.fill('#pw', creds.main.password);
+    await u.keyboard.press('Enter');
+    await u.waitForSelector('#q', { timeout: 30_000 });
+  };
+  /** Unlocks if needed, syncs what `before` made on the server, and locks. */
+  const lockedWith = async (popup: (p?: Page) => Promise<Page>, before?: () => Promise<void>) => {
     const s = await popup();
     await s.waitForSelector('#q, #pw');
-    if (await s.locator('#pw').count()) {
-      await s.fill('#pw', creds.main.password);
-      await s.keyboard.press('Enter');
-      await s.waitForSelector('#q', { timeout: 30_000 });
-    }
-    if (!elsewhere) {
-      await make();
-      expect(((await s.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }))) as { ok: boolean }).ok).toBe(true);
-    }
+    if (await s.locator('#pw').count()) await unlockIn(s);
+    await before?.();
+    const made = () => s.evaluate(async () => ((await chrome.storage.session.get('known')).known as { key: string } | undefined)?.key ?? '');
+    const old = await made();
+    expect(((await s.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }))) as { ok: boolean }).ok).toBe(true);
+    // The fingerprints are made right after the list (with a new key each time); live pushes may make them once more.
+    await expect.poll(made).not.toBe(old);
+    for (let last = ''; last !== (last = await made()); ) await s.waitForTimeout(400);
     await s.click('button[aria-label="Lock"]');
     await s.waitForSelector('#go');
     await s.close();
-    if (elsewhere) await make();
-
-    const p = await page(ctx, SAVE(host, 'login-nav.html'));
+  };
+  const unlock = async (popup: (p?: Page) => Promise<Page>, p: Page) => {
+    const u = await popup(p);
+    await unlockIn(u);
+    await u.close();
+  };
+  const signIn = async (ctx: BrowserContext, host: string, name: string, password: string, file = 'login-nav.html') => {
+    const p = await page(ctx, SAVE(host, file));
     await expect.poll(async () => (await icons(p)).length).toBe(2);
-    await submitLogin(p, user, submitted);
+    await submitLogin(p, name, password);
+    return p;
+  };
+  /** No card, for longer than one takes to show (the worker stops offering after 8 s). */
+  const staysQuiet = async (p: Page, ms = 3000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      expect(await gone(p, 'prompt'), 'a card showed').toBe(true);
+      await p.waitForTimeout(100);
+    }
+  };
+  const quietLeft = async (sw: () => Promise<Worker>) =>
+    (await sw()).evaluate(async () => Object.values(((await chrome.storage.session.get('quietSaves')).quietSaves ?? {}) as Record<string, { landed: boolean }>).map((q) => q.landed));
+
+  test('a login already saved: no card, before or after the unlock, and nothing readable is kept', async ({ ctx, popup, sw }) => {
+    const host = `quiet-same-${RUN}`;
+    await lockedWith(popup, () => createLogins([{ name: `Known ${host}`, username: user, password: PW, uri: SAVE(host, '') }]));
+    const p = await signIn(ctx, host, user, PW);
+    await p.waitForURL(/welcome\.html/);
+    await expect.poll(() => quietLeft(sw)).toEqual([true]);
+    await staysQuiet(p);
+    // Everything Litewarden holds while locked, on disk and in memory: not the site, the username or the password.
+    // (Left out: the open tab's own records, which name the page it is on, and the site icons the popup has shown.)
+    const kept = await (await sw()).evaluate(async () => {
+      const { surfaces: _s, stepUser: _u, iconCache: _i, ...mem } = await chrome.storage.session.get(null);
+      return { mem: JSON.stringify(mem), disk: JSON.stringify(await chrome.storage.local.get(null)), prints: (mem.known as { prints: string[] }).prints.length };
+    });
+    expect(kept.prints).toBeGreaterThan(0);
+    for (const secret of [user, host, 'save-lw.test', PW]) {
+      expect(kept.mem, `memory holds ${secret}`).not.toContain(secret);
+      expect(kept.disk, `disk holds ${secret}`).not.toContain(secret);
+    }
+    expect(kept.disk).not.toMatch(/prints|quietSaves|"known"/);
+    await unlock(popup, p);
+    await expect.poll(() => quietLeft(sw)).toEqual([]);
+    await staysQuiet(p);
+    expect((await serverLogins(host)).length).toBe(1);
+    await p.close();
+  });
+
+  test('a changed password: no card until the unlock, then the update, for this site only', async ({ ctx, popup, sw }) => {
+    const host = `quiet-new-${RUN}`;
+    const other = `quiet-other-${RUN}`;
+    await lockedWith(popup, () => createLogins([host, other].map((h) => ({ name: `Known ${h}`, username: user, password: 'Known-OLD', uri: SAVE(h, '') }))));
+    const p = await signIn(ctx, host, user, 'Known-NEW');
+    await p.waitForURL(/welcome\.html/);
+    await expect.poll(() => quietLeft(sw)).toEqual([true]);
+    await staysQuiet(p);
+    await unlock(popup, p);
+    await p.bringToFront();
+    const f = await surface(p, 'prompt', 20_000);
+    await expect(f.locator('.p-head b')).toContainText(`Update password for ${user}?`);
+    await p.reload(); // a popup tab stops Playwright's clicks from reaching the old frame (see the test above)
+    const f2 = await surface(p, 'prompt');
+    await p.waitForTimeout(600);
+    await f2.locator('.p-acts .btn:not(.sec)').click();
+    await expect(f2.locator('.conf')).toContainText('Password updated');
+    expect((await serverLogins(host)).map((x) => x.password)).toEqual(['Known-NEW']);
+    expect((await serverLogins(other)).map((x) => x.password)).toEqual(['Known-OLD']);
+    await p.close();
+  });
+
+  test('a changed password, with that tab closed by the unlock: asked in the tab in front', async ({ ctx, popup, sw }) => {
+    // Its new password is the one another site on the domain already has (the test above): still a change here.
+    const host = `quiet-closed-${RUN}`;
+    await lockedWith(popup, () => createLogins([{ name: `Known ${host}`, username: user, password: 'Known-OLD', uri: SAVE(host, '') }]));
+    const p = await signIn(ctx, host, user, 'Known-NEW');
+    await p.waitForURL(/welcome\.html/);
+    await expect.poll(() => quietLeft(sw)).toEqual([true]);
+    const elsewhere = await page(ctx, SAVE(`quiet-front-${RUN}`, 'welcome.html'));
+    await p.close();
+    // Unlocked from the menu or toolbar, so a page stays in front: the same message, sent from a popup in the back.
+    const u = await popup();
+    await elsewhere.bringToFront();
+    expect(((await u.evaluate((password) => chrome.runtime.sendMessage({ type: 'unlockPassword', data: { password } }), creds.main.password)) as { ok: boolean }).ok).toBe(true);
+    const f = await surface(elsewhere, 'prompt', 20_000);
+    await expect(f.locator('body')).toContainText(`${host}.save-lw.test`);
+    await expect(f.locator('.p-head b')).toContainText(`Update password for ${user}?`);
+    await u.close();
+    await elsewhere.close();
+  });
+
+  test('a wrong password that never signed in is forgotten with the tab', async ({ ctx, popup, sw }) => {
+    const host = `quiet-wrong-${RUN}`;
+    await lockedWith(popup, () => createLogins([{ name: `Known ${host}`, username: user, password: PW, uri: SAVE(host, '') }]));
+    const p = await signIn(ctx, host, user, 'Typo', 'login-retry.html');
+    await expect.poll(() => quietLeft(sw)).toEqual([false]);
+    await staysQuiet(p, 1500);
+    await p.close();
+    await expect.poll(() => quietLeft(sw)).toEqual([]);
+  });
+
+  test('another username, a restarted browser, or a page trying names: the card shows', async ({ ctx, popup, sw }) => {
+    const host = `quiet-not-${RUN}`;
+    await lockedWith(popup, () => createLogins([{ name: `Known ${host}`, username: user, password: PW, uri: SAVE(host, '') }]));
+    const p = await signIn(ctx, host, `someone-${RUN}`, PW);
+    await p.waitForURL(/welcome\.html/);
+    await expect((await surface(p, 'prompt')).locator('.p-body')).toContainText("can't tell if");
+    await p.close();
+    // Five names tried on the site: from then on a saved one gets the card too, so the page learns nothing from it.
+    await (await sw()).evaluate(async () => {
+      const { knownNames } = (await chrome.storage.session.get('knownNames')) as { knownNames: Record<string, string[]> };
+      const [site] = Object.keys(knownNames);
+      await chrome.storage.session.set({ knownNames: { [site!]: ['a', 'b', 'c', 'd', 'e'] } });
+    });
+    const q = await signIn(ctx, host, user, PW);
+    await q.waitForURL(/welcome\.html/);
+    await expect((await surface(q, 'prompt')).locator('.p-body')).toContainText("can't tell if");
+    await q.close();
+    // A browser restart empties session memory.
+    await (await sw()).evaluate(() => chrome.storage.session.remove(['known', 'knownNames']));
+    const r = await signIn(ctx, host, user, PW);
+    await r.waitForURL(/welcome\.html/);
+    await expect((await surface(r, 'prompt')).locator('.p-body')).toContainText("can't tell if");
+    await r.close();
+  });
+
+  test('saved on another device since the lock: the card closes after the unlock, never offering it as new', async ({ ctx, popup }) => {
+    // Regression: nothing syncs while locked, and the unlock compared with this device's old copy, once.
+    const host = `quiet-away-${RUN}`;
+    const name = `away-${RUN}`;
+    await lockedWith(popup);
+    await createLogins([{ name: `Known ${host}`, username: name, password: PW, uri: SAVE(host, '') }]);
+    const p = await signIn(ctx, host, name, PW);
     await p.waitForURL(/welcome\.html/);
     const f = await surface(p, 'prompt', 20_000);
     await expect(f.locator('.p-body')).toContainText("can't tell if");
@@ -526,36 +651,19 @@ for (const [what, saved, submitted, title] of [
       const note = () => void seen.push(document.querySelector('.p-head b, .bar b')?.textContent ?? '');
       new MutationObserver(note).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
-    const titles = () => f.evaluate(() => (window as unknown as { seen: string[] }).seen);
-
-    const u = await popup(p);
-    await u.fill('#pw', creds.main.password);
-    await u.keyboard.press('Enter');
-    await u.waitForSelector('#q', { timeout: 30_000 });
-    await u.close();
-    if (title) {
-      await expect(f.locator('.p-head b')).toContainText(`${title} ${user}?`, { timeout: 20_000 });
-      expect((await titles()).filter((x) => x.startsWith('Save login'))).toEqual([]);
-      await p.reload(); // a popup tab stops Playwright's clicks from reaching the old frame (see the test above)
-      const f2 = await surface(p, 'prompt');
-      await p.waitForTimeout(600);
-      await f2.locator('.p-acts .btn:not(.sec)').click();
-      await expect(f2.locator('.conf')).toContainText('Password updated');
-    } else {
-      let last: string[] = [];
-      const closed = async () => {
-        if (await gone(p, 'prompt')) return true;
-        last = await titles().catch(() => last);
-        return false;
-      };
-      await expect.poll(closed, { timeout: 20_000, intervals: [50] }).toBe(true);
-      expect(last.filter((x) => x.startsWith('Save login')), 'offered as new, even briefly').toEqual([]);
-    }
-    // One login on the server, with the password just used.
-    expect((await serverLogins(host)).filter((x) => !x.deleted).map((x) => x.password)).toEqual([submitted]);
+    await unlock(popup, p);
+    let last: string[] = [];
+    const closed = async () => {
+      if (await gone(p, 'prompt')) return true;
+      last = await f.evaluate(() => (window as unknown as { seen: string[] }).seen).catch(() => last);
+      return false;
+    };
+    await expect.poll(closed, { timeout: 20_000, intervals: [50] }).toBe(true);
+    expect(last.filter((x) => x.startsWith('Save login')), 'offered as new, even briefly').toEqual([]);
+    expect((await serverLogins(host)).length).toBe(1);
     await p.close();
   });
-}
+});
 
 test('the toolbar popup a card asked for closes once unlocked; one opened from the toolbar stays open', async ({ ctx, popup, sw, extId }) => {
   const lockNow = async () => {

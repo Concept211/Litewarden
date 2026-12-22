@@ -176,7 +176,7 @@ export interface TotpData {
 export interface CsApi {
   'cs:hello': [{ top: boolean }, CsHello];
   /** A new surface. Prompts pass the pending-save token they were given, so the prompt frame finds its data. */
-  'cs:open': [{ kind: 'menu' | 'prompt' | 'teach' | 'totp'; token?: string; offer?: 'card' | 'identity'; gen?: GenFor }, { token: string; signIn?: boolean }];
+  'cs:open': [{ kind: 'menu' | 'prompt' | 'teach' | 'totp'; token?: string; offer?: 'card' | 'identity'; gen?: GenFor }, { token: string; signIn?: boolean; quiet?: boolean }];
   /** A card or address field in a small frame (a payment company's): the top page opens the menu beside that frame.
    * Answer: whether it did. */
   'cs:menuUp': [{ offer: 'card' | 'identity'; w: number; h: number }, { ok: boolean }];
@@ -188,6 +188,8 @@ export interface CsApi {
   'cs:saveRule': [{ rule: SiteRule }, void];
   'cs:removeRule': [void, void];
   'cs:closed': [{ token: string }, void];
+  /** A sign-in that got no card (its login was already saved) went through. Answer: whether there's a card after all. */
+  'cs:landed': [{ token: string }, { show: boolean }];
 }
 
 export interface CsHello {

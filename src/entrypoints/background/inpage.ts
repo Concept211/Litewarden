@@ -9,10 +9,11 @@ import { expiredMMYY } from '../../core/cards';
 import type { Captured } from '../../shared/fields';
 import type { Api, CsApi, CsHello, MenuData, PromptData, ToCs } from '../../shared/messages';
 import type { SiteRule } from '../../shared/rules';
-import { getSettings, local, mem, type IndexItem, type PendingSave, type Settings, type Surface, type TeachState } from '../../shared/store';
+import { getSettings, local, mem, type IndexItem, type PendingSave, type QuietSave, type Settings, type Surface, type TeachState } from '../../shared/store';
 import { copySecret } from './clipboard';
 import { fillForm, fillFrame } from './fill';
 import { forgetGenerated, generatedPassword, keepGenerated, missedFor } from './generated';
+import { isKnown, openSignIn, refreshKnown, sealSignIn } from './known';
 import * as S from './session';
 import { forgetTotpTab, onUnlockedTotp, openTotpSurface, twofaCs } from './twofa';
 
@@ -231,7 +232,11 @@ async function decide(url: string, c: Captured, settings: Settings): Promise<Pic
   // Narrow by username with the index (no decryption), then decrypt only those candidates. No cap: a site can have
   // many saved logins, and checking only the first few by name made an existing login look new.
   const user = c.username.toLowerCase();
-  const sameUserIds = user ? matches.filter((it) => (it.username ?? '').toLowerCase() === user).map((it) => it.id) : [];
+  const named = user ? matches.filter((it) => (it.username ?? '').toLowerCase() === user) : [];
+  // Saved for this exact site: only those count. Another site's login may already have this password while this
+  // site's is out of date.
+  const here = named.filter((it) => !other(it));
+  const sameUserIds = (here.length ? here : named).map((it) => it.id);
   const decrypt = async (ids: string[]) => (await Promise.all(ids.map((id) => S.fullItem(id).catch(() => null)))).filter((it): it is FullItem => !!it?.login);
   const sameUser = await decrypt(sameUserIds);
   // Nothing new: this exact login is already saved.
@@ -267,10 +272,22 @@ async function submitted(c: Captured, sender: chrome.runtime.MessageSender): Pro
   }
   // A new submit in the tab is a retry: the earlier unanswered one (likely a wrong password) is dropped.
   for (const [k, p] of Object.entries(all)) if (p.tabId === tabId && p.state === 'ask') await setPending(k, null);
+  await editQuiet((q) => {
+    for (const [k, x] of Object.entries(q)) if (x.tabId === tabId && !x.landed) delete q[k];
+  });
   const d = await decide(url, c, settings);
   if (!d) return null;
   const t = token();
   const signIn = !c.current && !c.isNew;
+  if (d.kind === 'locked' && signIn && (await isKnown(url, c.username))) {
+    const box = await sealSignIn({ url, username: c.username, password: c.password });
+    if (box) {
+      await editQuiet((q) => void (q[t] = { tabId, created: Date.now(), landed: false, box }));
+      if ((await mem.get('index')).index) void settleQuiet().catch(() => {});
+      if (sender.frameId === 0) void deliverPrompt(tabId, t);
+      return answer(t, sender);
+    }
+  }
   await setPending(t, { tabId, url, username: c.username, password: c.password, current: c.current, signIn, kind: d.kind, itemId: d.itemId, created: Date.now(), state: 'ask' });
   // The list was finished while this was being decided and stored: nothing else would look at it again.
   if (d.kind === 'locked' && (await mem.get('index')).index) void recheckSaves().catch(() => {});
@@ -386,8 +403,78 @@ async function closePrompt(t: string, tabId: number) {
  * elsewhere since then looks new until the sync that follows brings it in.
  */
 export async function onIndexReady() {
+  // First: a lock right after the unlock must find the fingerprints up to date.
+  await refreshKnown().catch(() => {});
   await onUnlockedTotp().catch(() => {});
   await recheckSaves();
+  await settleQuiet();
+}
+
+// ---------- sign-ins to saved logins while locked ----------
+
+const quiet = async () => (await mem.get('quietSaves')).quietSaves ?? {};
+const MAX_QUIET = 20;
+async function editQuiet(fn: (all: Record<string, QuietSave>) => void) {
+  await serial(async () => {
+    const all = await quiet();
+    const before = Object.keys(all).length;
+    fn(all);
+    if (!before && !Object.keys(all).length) return;
+    const newest = Object.entries(all).sort((a, b) => b[1].created - a[1].created);
+    await mem.set({ quietSaves: Object.fromEntries(newest.slice(0, MAX_QUIET)) });
+  });
+}
+
+/** The tab to ask in: the one signed in on when it's in front, else the one that is. Null: no web page to ask on. */
+async function askIn(q: QuietSave): Promise<number | null> {
+  const own = await chrome.tabs.get(q.tabId).catch(() => null);
+  if (own?.active || !q.landed) return own?.id ?? null;
+  const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' });
+  return (front?.id != null && /^https?:/i.test(front.url ?? '') ? front.id : own?.id) ?? null;
+}
+
+/**
+ * Unlocked: compare those sign-ins with the vault, newest first. The same password: forgotten without a word. Another
+ * one: the usual card offers the update. One card at a time; the rest wait for the next look (the item list changes
+ * with every save and sync).
+ */
+async function settleQuiet() {
+  if (!Object.keys(await quiet()).length) return;
+  // Compared with the synced vault: a password changed on another device since the lock isn't news.
+  if (S.syncInFlight()) await Promise.race([S.syncInFlight()!.catch(() => {}), new Promise((r) => setTimeout(r, SYNC_WAIT))]);
+  const settings = await getSettings();
+  const seen = new Set<string>();
+  const drop = (t: string) => editQuiet((all) => void delete all[t]);
+  for (const [t, q] of Object.entries(await quiet()).sort((a, b) => b[1].created - a[1].created)) {
+    if (!(await mem.get('index')).index) return; // locked again
+    const s = await openSignIn(q.box);
+    const who = s && `${hostOf(s.url)}\u0000${s.username.toLowerCase()}`;
+    // Only the latest sign-in to an account counts.
+    if (!s || seen.has(who!)) {
+      if ((await mem.get('session')).session) await drop(t);
+      continue;
+    }
+    if (q.landed) seen.add(who!);
+    const d = await decide(s.url, { username: s.username, password: s.password, current: null, isNew: false }, settings);
+    if (d?.kind === 'locked') return;
+    // The login was edited after this sign-in, so the vault is the newer of the two.
+    const edited = d?.itemId ? (await S.vault()).ciphers.find((c) => c.id === d.itemId)?.revisionDate : null;
+    if (!d || (edited && Date.parse(edited) > q.created)) {
+      await drop(t);
+      continue;
+    }
+    const tabId = await askIn(q);
+    if (tabId == null || Object.values(await pendings()).some((p) => p.tabId === tabId && p.state === 'ask')) continue;
+    // Two of these can run at once (the unlock's and the sync's): whoever takes the record shows the card.
+    let mine: QuietSave | undefined;
+    await editQuiet((all) => {
+      mine = all[t];
+      delete all[t];
+    });
+    if (!mine) continue;
+    await setPending(t, { tabId, url: s.url, username: s.username, password: s.password, current: null, signIn: !mine.landed, ...d, created: Date.now(), state: 'ask' });
+    void deliverPrompt(tabId, t);
+  }
 }
 
 /** How long an unlocked card waits for that sync before it offers to save (a slow or unreachable server). */
@@ -547,6 +634,10 @@ export const csHandlers: CsHandlers = {
     if (kind === 'teach') s.teach = { step: 1, username: null, password: null, totp: null };
     if (kind === 'totp') return openTotpSurface(given, s);
     if (kind === 'prompt') {
+      if (given && (await quiet())[given]?.tabId === s.tabId) {
+        await editSurfaces((all) => void (all[given] = s));
+        return { token: given, signIn: true, quiet: true };
+      }
       const p = given ? (await pendings())[given] : null;
       if (!p || p.tabId !== s.tabId) throw new S.UserError('No prompt waiting.');
       if (p.state === 'ask' && p.kind !== 'locked') {
@@ -601,6 +692,24 @@ export const csHandlers: CsHandlers = {
       await local.set({ siteRules });
     }
   },
+  'cs:landed': async ({ token: t }, sender) => {
+    const tabId = sender.tab!.id!;
+    if (sender.frameId !== 0) return { show: false };
+    let was = false;
+    await editQuiet((all) => {
+      const q = all[t];
+      if (q?.tabId !== tabId) return;
+      was = true;
+      all[t] = { ...q, landed: true };
+    });
+    if (was) {
+      // Unlocked in the meantime: it was waiting for this.
+      if ((await mem.get('index')).index) void settleQuiet().catch(() => {});
+      return { show: false };
+    }
+    const p = (await pendings())[t];
+    return { show: p?.tabId === tabId && p.state === 'ask' };
+  },
   'cs:closed': async ({ token: t }, sender) => {
     const s = (await surfaces())[t];
     if (s && s.tabId === sender.tab!.id) await dropSurface(t);
@@ -620,6 +729,10 @@ export async function forgetTab(tabId: number) {
     const ps = await pendings();
     for (const [k, p] of Object.entries(ps)) if (p.tabId === tabId) delete ps[k];
     await mem.set({ pendingSaves: ps });
+  });
+  // A sign-in that went through is still checked at the next unlock, in whatever tab is in front then.
+  await editQuiet((all) => {
+    for (const [k, q] of Object.entries(all)) if (q.tabId === tabId && !q.landed) delete all[k];
   });
   await forgetTotpTab(tabId);
   const { stepUser } = await mem.get('stepUser');
@@ -645,7 +758,9 @@ export async function pushPrompt(tabId: number) {
   const { pendingSaves } = await mem.get('pendingSaves');
   const mine = Object.entries(pendingSaves ?? {}).filter(([, p]) => p.tabId === tabId && p.state === 'ask' && Date.now() - p.created < MAX_AGE);
   const last = mine.sort((a, b) => b[1].created - a[1].created)[0];
-  if (last) await deliverPrompt(tabId, last[0]);
+  if (last) return deliverPrompt(tabId, last[0]);
+  const [waiting] = Object.entries(await quiet()).find(([, q]) => q.tabId === tabId && !q.landed) ?? [];
+  if (waiting) await deliverPrompt(tabId, waiting);
 }
 
 /**
@@ -667,13 +782,12 @@ async function deliverPrompt(tabId: number, t: string) {
   delivering.set(key, Date.now());
   try {
     for (;;) {
-      const since = delivering.get(key)!;
-      if (Date.now() > since + DELIVER_FOR) return;
-      const p = (await pendings())[t];
-      if (!p || p.state !== 'ask') return;
+      if (Date.now() > delivering.get(key)! + DELIVER_FOR) return;
+      if ((await pendings())[t]?.state !== 'ask' && (await quiet())[t]?.landed !== false) return;
       if (!(await chrome.tabs.get(tabId).catch(() => null))) return;
       const shown = (await surfaces())[t];
-      if (shown && shown.tabId === tabId && shown.created >= since) return;
+      // Read now, not before the waits above: the next page may have finished loading during them.
+      if (shown && shown.tabId === tabId && shown.created >= delivering.get(key)!) return;
       await toCs({ tabId, frameId: 0 }, { lw: 'prompt', token: t });
       await new Promise((r) => setTimeout(r, 250));
     }

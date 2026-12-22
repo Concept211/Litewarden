@@ -16,6 +16,8 @@ File references point at the source as of version 0.1.0.
 | Master password | Typed into the popup, used once to derive keys, then dropped | Never stored, never sent. Only the derived hash goes to the server at login. |
 | User key (decrypts the vault) and organization keys | `chrome.storage.session` while unlocked (`Session` in `src/shared/store.ts`) | Memory only by default. See "Lock when the browser closes" below for the one setting that puts it on disk. |
 | Decrypted list index (names, usernames, URLs, notes for search, a wallet's network and public address) | `chrome.storage.session` (`index`, `notes`, `recentItems`, `tabMatches`) | Memory only. Passwords, 2FA secrets, card numbers, private keys and seed phrases are not in the index, and neither are the notes of re-prompt items; they're decrypted one at a time when you open, fill or copy. |
+| Which logins are saved, for the save card while locked | `chrome.storage.session` (`known`, `knownNames`) | Memory only, kept through a lock, gone when the browser closes or you sign out. One-way fingerprints, not names. See "Staying quiet while locked" below. |
+| A sign-in to a saved login, made while locked | `chrome.storage.session` (`quietSaves`) | Memory only, until the next unlock. The site, username and password are sealed to a key that only an unlock opens. |
 | Encrypted vault copy | `chrome.storage.local` (`vault`) | Encrypted exactly as the server stores it. |
 | Access and refresh tokens | `chrome.storage.local` (`tokens`) | Let the extension talk to your server without your password. |
 | PIN-wrapped user key | `chrome.storage.session` by default; `chrome.storage.local` only if "Keep the PIN after a restart" is on | Wrapped with a key derived from the PIN through your account's KDF (`pinKey` in `src/entrypoints/background/session.ts`). |
@@ -55,6 +57,30 @@ the refusal is the fence and not a broken probe. The content scripts themselves 
 fence has one gap: between a worker start and its first `setAccessLevel` call, `local` is at its default. The call
 is the first statement the worker runs, and content scripts have no storage code, so only a page that had already
 broken into the content-script world could use that window.
+
+## Staying quiet while locked
+
+Signing in to a site while Litewarden is locked used to bring up a "New login?" card every time, because a locked
+Litewarden can't read what's saved. Now it can answer one question while locked: "is this username saved for this
+site?" (`src/entrypoints/background/known.ts`).
+
+- **Nothing about it is written to disk.** It lives in session memory. After a browser restart it's empty until the
+  first unlock, and the card shows as before.
+- **It holds no names.** Each saved website and username becomes an HMAC-SHA-256 under a random key made for that list,
+  cut to 128 bits. The list is remade under a new key whenever the items change.
+- **Residual risk.** The key has to sit next to the list, so someone who can read the browser's memory while it's locked
+  can test guesses: "does this vault have ann@example.com on example.com?" They can also count the entries. They
+  can't read the list out, and it says nothing about passwords.
+- **A password typed meanwhile is sealed.** The sign-in is encrypted (ECDH P-256, HKDF, AES-256-GCM, padded) to a public
+  key, and the private key is encrypted with your user key. The next unlock compares it with the vault: the same password
+  is forgotten, a different one gets the usual "Update password?" card. At most 20 wait, and a sign-in whose login form
+  never went away is forgotten with its tab.
+- **What a page can learn.** A page may be able to notice whether a card shows, so it could submit usernames and see
+  which one stays quiet. That only concerns logins saved for its own domain. After five different usernames on a site,
+  every sign-in there gets a card until the next unlock.
+
+The cards that do show while locked, for a login that isn't saved, hold what you typed in session memory until you answer,
+for 10 minutes at most.
 
 ## Trust boundaries
 

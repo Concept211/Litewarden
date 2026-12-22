@@ -222,7 +222,7 @@ async function wipeLocalVault() {
   keysCache = null;
   await local.remove('vault', 'lastSync', 'lastSyncError', 'lastSyncErrorName', 'recent', 'pinWrapped', 'persistedSession', 'tokens', 'generated');
   await dropKey();
-  await mem.remove('session', 'index', 'indexCount', 'recentItems', 'notes', 'tabMatches', 'iconCache', 'pinWrapped', 'failures', 'popupWhere');
+  await mem.remove('session', 'index', 'indexCount', 'recentItems', 'notes', 'tabMatches', 'iconCache', 'pinWrapped', 'failures', 'popupWhere', 'known', 'knownNames', 'quietSaves');
 }
 
 // ---------- unlock / lock ----------

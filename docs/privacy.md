@@ -6,7 +6,7 @@ permalink: /privacy
 
 # Litewarden privacy policy
 
-Last updated: November 6, 2026
+Last updated: December 22, 2026
 
 Litewarden is a password manager extension for Vaultwarden and other Bitwarden-compatible servers. It is made by
 [Concept211](https://concept211.com). The short version: **we collect nothing.** Litewarden has no account with us,
@@ -29,7 +29,11 @@ To do its job, Litewarden handles your password vault: logins, usernames, passwo
     with your vault key and never sent to your server;
   - while unlocked, the decryption key and a search index of names, usernames and website addresses. These stay in
     the browser's session memory and are dropped when you lock or close the browser, unless you turn off "Lock when
-    the browser closes."
+    the browser closes";
+  - while locked, one-way fingerprints of your saved sites and usernames, so it doesn't offer to save a login you
+    already have. If you sign in to one of those, what you typed is kept encrypted until you unlock, to check whether
+    the password changed. Both stay in session memory, never on disk, and are dropped when you close the browser or
+    sign out.
 
 Nothing leaves your browser except requests to your own server. If you make a secure link, whoever you give it to can
 read what you shared, from your server, along with your account's email unless you choose to hide it.
