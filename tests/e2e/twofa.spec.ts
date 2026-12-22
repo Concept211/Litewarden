@@ -10,7 +10,7 @@ import { totp } from '../../src/core/totp';
 import { CORPUS_PORT, e2eCreds } from './accounts';
 import { expect, test } from './fixtures';
 import { finishFirstRun, shot, signIn, signOut, watchErrors } from './helpers';
-import { createLogins, frameBox, gone, overlaps, serverLogins, surface } from './inpage-helpers';
+import { assertNotCut, createLogins, frameBox, gone, overlaps, serverLogins, surface } from './inpage-helpers';
 
 test.describe.configure({ mode: 'default' });
 
@@ -126,6 +126,26 @@ test('QR code on a setup page: the card adds the key to the login and types the 
   await showSetup(p, { qr: uri });
   await p.waitForTimeout(3500);
   expect(await gone(p, 'twofa')).toBe(true);
+  await p.close();
+});
+
+test('small window: the 2FA card becomes the slim bar, and its confirmation is never cut off', async ({ ctx, popup }) => {
+  const key = newKey();
+  const host = hostOf('slim');
+  const user = `first.last-${RUN}@a-long-company-name.test`;
+  await createLogins([{ name: host, username: user, password: 'Slim-Pa55', uri: `http://${host}:${CORPUS_PORT}` }]);
+  await sync(popup);
+  const p = await open(ctx, url('slim'));
+  await p.setViewportSize({ width: 340, height: 200 });
+  await showSetup(p, { key });
+  const f = await surface(p, 'twofa');
+  await expect(f.locator('.bar')).toContainText('Add 2FA to Litewarden?');
+  await assertNotCut(f);
+  await p.waitForTimeout(600);
+  await f.locator('.bar .btn').click();
+  await expect(f.locator('.conf')).toContainText(`2FA added to ${user}`);
+  await assertNotCut(f);
+  await shot(p, 'twofa-bar-added', 2);
   await p.close();
 });
 

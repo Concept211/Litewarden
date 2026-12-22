@@ -9,7 +9,7 @@ import { GEN_MIN } from '../core/generator';
 import { capture, freshPasswords, generateTargets, inputs, isPassword, isUsernameCandidate, loginFields, looksLikeLogin, scopeOf, setValue, strongUser, visible, type Role } from '../shared/fields';
 import { addrPart, cardPart, formFields, looksLikeForm } from '../shared/forms';
 import type { CsApi, CsHello, ToCs } from '../shared/messages';
-import { placeMenu, placePanel, placePrompt, type Rect } from '../shared/place';
+import { BAR_H, BAR_MAX_H, placeMenu, placePanel, placePrompt, type Rect } from '../shared/place';
 import { refFor, resolve, type SiteRule } from '../shared/rules';
 import type { GenFor, TeachState } from '../shared/store';
 import { codeFields, findSetup, type SetupSeen } from '../shared/twofa';
@@ -119,10 +119,10 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
   const icons = new Map<HTMLInputElement, { btn: HTMLButtonElement; role: Kind; off: number }>();
   /** The anchor is the field, or (for a card box in a payment company's frame) that frame. */
   let menu: { token: string; fr: HTMLIFrameElement; anchor: HTMLElement; h: number } | null = null;
-  let prompt: { token: string; fr: HTMLIFrameElement; form: Element | null; h: number; bar: boolean } | null = null;
+  let prompt: { token: string; fr: HTMLIFrameElement; form: Element | null; h: number; bar: boolean; barH: number } | null = null;
   let teach: { token: string; fr: HTMLIFrameElement; step: TeachState['step']; map: Record<'username' | 'password' | 'totp', HTMLInputElement | null>; hover: HTMLDivElement | null; marks: HTMLDivElement[]; bar: boolean } | null = null;
   /** The 2FA card on a setup page. */
-  let card: { token: string; fr: HTMLIFrameElement; h: number; bar: boolean } | null = null;
+  let card: { token: string; fr: HTMLIFrameElement; h: number; bar: boolean; barH: number } | null = null;
   /** A sign-in's save card waiting for the login form to go away. */
   let held: { token: string; timer: number } | null = null;
   let lastSubmit = { key: '', at: 0 };
@@ -483,20 +483,30 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
   function openPrompt(token: string) {
     closePrompt(false);
     const fr = frame('prompt.html', token, 'Litewarden: save login');
-    prompt = { token, fr, form: lastForm, h: 250, bar: false };
+    prompt = { token, fr, form: lastForm, h: 250, bar: false, barH: BAR_H };
     placePromptFrame();
   }
 
   function placePromptFrame() {
     if (!prompt) return;
     const form = prompt.form?.isConnected && visibleBox(prompt.form) ? prompt.form : null;
-    const { pick } = placePrompt(form ? rectOf(form) : null, prompt.h, protectedRects(form ? (inputs(form).find(visible) ?? form) : null), viewport());
+    const { pick } = placePrompt(form ? rectOf(form) : null, prompt.h, protectedRects(form ? (inputs(form).find(visible) ?? form) : null), viewport(), prompt.barH);
     const bar = pick.name.startsWith('slim bar');
     if (bar !== prompt.bar) {
       prompt.bar = bar;
       prompt.fr.src = prompt.fr.src.replace(/#.*$/, `#${prompt.token}${bar ? ':bar' : ''}`);
     }
     put(prompt.fr, pick);
+  }
+
+  /**
+   * The card and its slim bar keep separate heights: whether the card fits is judged by the card's own height (the
+   * bar's would flip it back to a card that doesn't fit, and back again). A height over the bar's limit is the
+   * card's, sent just before the switch.
+   */
+  function sized(s: { h: number; bar: boolean; barH: number }, h: number) {
+    if (!s.bar) s.h = Math.max(60, Math.min(420, h));
+    else if (h <= BAR_MAX_H) s.barH = Math.max(BAR_H, h);
   }
 
   const visibleBox = (el: Element) => {
@@ -562,7 +572,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
     }
     if (card?.token === token) return;
     closeCard(false);
-    card = { token, fr: frame('twofa.html', token, 'Litewarden: add 2FA key'), h: 200, bar: false };
+    card = { token, fr: frame('twofa.html', token, 'Litewarden: add 2FA key'), h: 200, bar: false, barH: BAR_H };
     placeCard();
   }
 
@@ -572,7 +582,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
     const dx = setup ? setup.sx - scrollX : 0;
     const dy = setup ? setup.sy - scrollY : 0;
     const keep = [...(setup?.boxes ?? []), ...(setup?.keyBox ? [setup.keyBox] : [])].map((b) => ({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h, label: 'QR code' }));
-    const { pick } = placePrompt(null, card.h, [...protectedRects(null), ...keep], viewport());
+    const { pick } = placePrompt(null, card.h, [...protectedRects(null), ...keep], viewport(), card.barH);
     const bar = pick.name.startsWith('slim bar');
     if (bar !== card.bar) {
       card.bar = bar;
@@ -795,13 +805,11 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         if (menu?.token === m.token) {
           menu.h = Math.max(60, Math.min(236, m.h));
           placeMenuFrame();
-        } else if (card?.token === m.token && !card.bar) {
-          card.h = Math.max(60, Math.min(420, m.h));
+        } else if (card?.token === m.token) {
+          sized(card, m.h);
           placeCard();
-        } else if (prompt?.token === m.token && !prompt.bar) {
-          // Placement works with the card's height; the slim bar's own height doesn't count (it would flip the
-          // prompt back to the card, which doesn't fit, and back again).
-          prompt.h = Math.max(60, Math.min(420, m.h));
+        } else if (prompt?.token === m.token) {
+          sized(prompt, m.h);
           placePromptFrame();
         }
         break;

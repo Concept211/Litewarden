@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import { CORPUS_PORT, e2eCreds } from './accounts';
 import { EXT, expect, test } from './fixtures';
 import { finishFirstRun, shot, signIn, signOut, watchErrors, budget } from './helpers';
-import { clickIcon, contentCost, frameBox, gone, icons, overlaps, protectedBoxes, serverLogins, surface, tabIdOf, pressOrExplain, createLogins, deleteItems } from './inpage-helpers';
+import { clickIcon, contentCost, frameBox, gone, icons, overlaps, protectedBoxes, serverLogins, surface, tabIdOf, pressOrExplain, createLogins, deleteItems, ensureFolder, serverItems, assertNotCut } from './inpage-helpers';
 
 // Independent tests: each opens its own page. Sign-in happens per worker in beforeAll, so after a failure
 // Playwright's fresh worker signs in again and the rest of the file still runs (serial mode would skip it).
@@ -863,6 +863,65 @@ test('narrow, short window: the save prompt becomes the slim bar and still cover
   await expect.poll(() => gone(p, 'prompt')).toBe(true);
   await p.close();
 });
+
+for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
+  test(`slim bar at ${width}px: pick a folder before saving; the bar and the confirmation are never cut off`, async ({ ctx, popup }) => {
+    const id = await ensureFolder('E2E Save bar');
+    const s = await popup();
+    expect(((await s.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }))) as { ok: boolean }).ok).toBe(true);
+    await s.close();
+    const host = `dash${width}-${RUN}`;
+    const user = `first.last-${RUN}@a-long-company-name.test`;
+    const p = await page(ctx, SAVE(host, 'login-nav.html'), width, height);
+    // The page after the sign-in has controls near every corner, so the card fits nowhere even in a big window.
+    await p.route(/welcome\.html/, (r) => r.fulfill({ path: path.resolve('tests/pages/dashboard.html') }));
+    await expect.poll(async () => (await icons(p)).length).toBe(2);
+    await submitLogin(p, user, 'Dash-Pa55');
+    await p.waitForURL(/welcome\.html/);
+    const f = await surface(p, 'prompt');
+    await expect(f.locator('.bar')).toBeVisible();
+    const pick = f.locator('.bar select[aria-label=Folder]');
+    await expect(pick).toHaveValue('');
+    await assertNotCut(f);
+    // The folder's name is readable, whatever the username's length.
+    expect(await pick.evaluate((el) => (getComputedStyle(el) as unknown as { fieldSizing: string }).fieldSizing !== 'content' || el.scrollWidth <= el.clientWidth)).toBe(true);
+    await shot(p, `inpage-bar-folder-${width}`, 2);
+    await pick.selectOption({ label: 'E2E Save bar' });
+    await p.waitForTimeout(400); // past the click guard
+
+    // A save that fails says why, inside the bar, and keeps the folder.
+    await f.evaluate(() => {
+      const w = window as unknown as { real?: typeof chrome.runtime.sendMessage };
+      w.real = chrome.runtime.sendMessage;
+      chrome.runtime.sendMessage = (async (m: { type: string }) => (m.type === 'promptAct' ? { ok: false, error: { message: "Can't reach the server. The login was not saved." } } : w.real!(m))) as never;
+    });
+    await f.locator('.bar .btn').click();
+    await expect(f.locator('.bar .p-err')).toBeVisible();
+    await assertNotCut(f);
+    await shot(p, `inpage-bar-error-${width}`, 2);
+    await f.evaluate(() => void (chrome.runtime.sendMessage = (window as unknown as { real: typeof chrome.runtime.sendMessage }).real));
+    await p.setViewportSize({ width: width + 1, height }); // the page places the bar again
+    await expect(pick).toHaveValue(id);
+
+    await f.locator('.bar .btn').click();
+    await expect(f.locator('.conf')).toContainText('Login saved');
+    await expect(f.locator('.conf')).toContainText(`${user} on ${host.toLowerCase()}.save-lw.test`);
+    await assertNotCut(f);
+    await shot(p, `inpage-bar-saved-${width}`, 2);
+    const saved = async () => (await serverItems(`${host}.save-lw.test`)).map((x) => [x.login?.username, x.folderId]);
+    await expect.poll(saved).toEqual([[user, id]]);
+
+    // Undo takes it back and returns to the bar, with the folder still picked.
+    await f.locator('.conf .btn.ghost').click();
+    await expect(pick).toHaveValue(id);
+    await expect.poll(saved).toEqual([]);
+    await assertNotCut(f);
+    await expect.poll(async () => (await frameBox(f)).h, { message: 'back to the slim height' }).toBeLessThan(70);
+    await f.locator('button[aria-label="Not now"]').click();
+    await expect.poll(() => gone(p, 'prompt')).toBe(true);
+    await p.close();
+  });
+}
 
 test('dark theme: menu, prompt and teach panel follow the system', async ({ ctx, sw }) => {
   const p = await page(ctx, C('stacked.html'));

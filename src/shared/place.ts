@@ -69,12 +69,15 @@ export function placeMenu(anchor: Rect, h: number, prot: Array<Rect & { label?: 
 
 export const PROMPT_W = 320;
 export const BAR_H = 56;
+/** The bar grows for a confirmation or an error that wraps, up to this. */
+export const BAR_MAX_H = 160;
 
 /**
  * Save prompt, variant C: next to the form (right, left, below), then the corners, then a slim bar at the top or
- * bottom when the card fits nowhere. `form` is null after a page change (the form is gone).
+ * bottom when the card fits nowhere. `form` is null after a page change (the form is gone). `barH` is the height
+ * the bar's content needs.
  */
-export function placePrompt(form: Rect | null, h: number, prot: Array<Rect & { label?: string }>, view: { w: number; h: number }) {
+export function placePrompt(form: Rect | null, h: number, prot: Array<Rect & { label?: string }>, view: { w: number; h: number }, barH = BAR_H) {
   const w = PROMPT_W;
   const bw = Math.min(440, view.w - 24);
   const cands: Cand[] = [];
@@ -84,11 +87,11 @@ export function placePrompt(form: Rect | null, h: number, prot: Array<Rect & { l
     ['top left', 12, 12],
     ['bottom right', view.w - w - 12, view.h - h - 12],
     ['bottom left', 12, view.h - h - 12],
-    ['slim bar, top', (view.w - bw) / 2, 10, bw, BAR_H],
-    ['slim bar, bottom', (view.w - bw) / 2, view.h - BAR_H - 10, bw, BAR_H],
+    ['slim bar, top', (view.w - bw) / 2, 10, bw, barH],
+    ['slim bar, bottom', (view.w - bw) / 2, view.h - barH - 10, bw, barH],
   );
   const r = pickSpot(cands, { w, h }, prot, view);
-  return { pick: r.pick ?? ({ name: 'slim bar, top (last resort)', x: (view.w - bw) / 2, y: 10, w: bw, h: BAR_H } as Spot), tried: r.tried };
+  return { pick: r.pick ?? ({ name: 'slim bar, top (last resort)', x: (view.w - bw) / 2, y: 10, w: bw, h: barH } as Spot), tried: r.tried };
 }
 
 export const PANEL_W = 300;

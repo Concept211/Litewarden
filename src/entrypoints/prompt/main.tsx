@@ -9,7 +9,7 @@ import '@fontsource/hanken-grotesk/latin-800.css';
 import '@fontsource/fragment-mono/latin-400.css';
 import '../../ui/slip.css';
 import '../../ui/inpage.css';
-import { BellOff, Check, Eye, EyeOff, X } from 'lucide-preact';
+import { BellOff, Check, Eye, EyeOff, Folder, X } from 'lucide-preact';
 import { send, type PromptData, type RemoteError } from '../../shared/messages';
 import { Keep, Site, initIcons } from '../../ui/bits';
 import { applyFrameTheme, useAutoSize, useGuard, useHash } from '../../ui/frame';
@@ -114,11 +114,20 @@ function Prompt() {
             Undo
           </button>
           {X_}
+          {err && <p class="p-err">{err}</p>}
         </div>
-        {err && <p class="p-err">{err}</p>}
       </div>
     );
   }
+
+  const folderPick = (cls: string) => (
+    <select class={cls} aria-label="Folder" value={folder} onChange={(e) => setFolder((e.currentTarget as HTMLSelectElement).value)}>
+      <option value="">No folder</option>
+      {d.folders.map((f) => (
+        <option value={f.id}>{f.name}</option>
+      ))}
+    </select>
+  );
 
   const primary = locked ? 'Unlock to save' : upd ? 'Update' : 'Save';
   const primaryAct: Act = locked ? 'unlock' : 'save';
@@ -130,12 +139,23 @@ function Prompt() {
           <Keep />
           <div class="t">
             <b>{heading}</b>
-            <span>{locked ? 'Litewarden is locked' : upd ? 'The password you just used is new' : `${d.username || 'No username'} · ••••••••••`}</span>
+            {d.kind === 'save' && d.folders.length > 0 ? (
+              <div class="b-sub">
+                <span title={d.username}>{d.username || 'No username'}</span>
+                <label class="b-folder" title="Folder">
+                  <Folder />
+                  {folderPick('')}
+                </label>
+              </div>
+            ) : (
+              <span>{locked ? 'Litewarden is locked' : upd ? 'The password you just used is new' : `${d.username || 'No username'} · ••••••••••`}</span>
+            )}
           </div>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>
             {primary}
           </button>
           {X_}
+          {(err || blocked) && <p class="p-err">{err ?? 'Part of this bar is hidden by the page, so clicks are ignored.'}</p>}
         </div>
       </div>
     );
@@ -189,12 +209,7 @@ function Prompt() {
               {d.folders.length > 0 && (
                 <label class="field">
                   <span class="l">Folder</span>
-                  <select class="sel full" aria-label="Folder" value={folder} onChange={(e) => setFolder((e.currentTarget as HTMLSelectElement).value)}>
-                    <option value="">No folder</option>
-                    {d.folders.map((f) => (
-                      <option value={f.id}>{f.name}</option>
-                    ))}
-                  </select>
+                  {folderPick('sel full')}
                 </label>
               )}
             </>

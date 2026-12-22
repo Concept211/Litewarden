@@ -2,7 +2,7 @@
 // Helpers for the in-page surfaces. Litewarden draws in a closed shadow root (so pages can't reach it), which
 // Playwright selectors can't enter either; the test reaches it through CDP (DOM.getDocument with pierce) and finds
 // our framed pages through page.frames().
-import type { Frame, Page } from '@playwright/test';
+import { expect, type Frame, type Page } from '@playwright/test';
 import { webCrypto as C } from '../../src/core/crypto';
 import { decryptItem } from '../../src/core/vault';
 import { serverUrl } from '../../scripts/testserver/env';
@@ -261,4 +261,16 @@ export async function deleteFolder(name: string) {
   const c = e2eCreds();
   const { api, userKey } = await loginAccount(serverUrl(VERSION), { ...c.main, kdf: { kdf: 0, kdfIterations: 600000, kdfMemory: null, kdfParallelism: null } });
   for (const f of (await api.sync()).folders ?? []) if ((await C.decryptString(f.name, userKey).catch(() => null)) === name) await api.req('DELETE', `/api/folders/${encodeURIComponent(f.id)}`);
+}
+
+/** The slim bar's or confirmation's frame shows all of its content: nothing is cut off at the bottom or the side. */
+export async function assertNotCut(f: Frame) {
+  const cut = () =>
+    f.evaluate(() => {
+      const box = document.querySelector('.bar, .conf')!;
+      // Not the text inside a shortened title: it runs on past its ellipsis, out of sight.
+      const all = [box, ...box.children, ...box.querySelectorAll('.b-folder, select, .conf .t *')].map((e) => e.getBoundingClientRect());
+      return Math.max(...all.map((r) => r.bottom - innerHeight), ...all.map((r) => r.right - innerWidth), -Math.min(...all.map((r) => r.top)));
+    });
+  await expect.poll(cut, { message: 'pixels outside the frame' }).toBeLessThanOrEqual(0.5);
 }

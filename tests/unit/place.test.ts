@@ -89,6 +89,13 @@ describe('placePrompt (variant C)', () => {
     expect(pick.name).toMatch(/^slim bar/);
     expect(pick.h).toBeLessThan(70);
   });
+
+  it('the slim bar takes the height its content needs, at the top and at the bottom', () => {
+    const top = placePrompt(null, 250, [], { w: 400, h: 240 }, 84).pick;
+    expect([top.name, top.h]).toEqual(['slim bar, top', 84]);
+    const low = placePrompt(null, 250, [{ x: 0, y: 0, w: 400, h: 40 }], { w: 400, h: 240 }, 84).pick;
+    expect([low.name, low.y + low.h]).toEqual(['slim bar, bottom', 230]);
+  });
 });
 
 describe('placePanel (teach, variant B)', () => {

@@ -127,8 +127,8 @@ function Card() {
             Undo
           </button>
           {X_}
+          {err && <p class="p-err">{err}</p>}
         </div>
-        {err && <p class="p-err">{err}</p>}
       </div>
     );
   }
@@ -152,6 +152,7 @@ function Card() {
             {primary.label}
           </button>
           {X_}
+          {(err || blocked) && <p class="p-err">{err ?? 'Part of this bar is hidden by the page, so clicks are ignored.'}</p>}
         </div>
       </div>
     );
