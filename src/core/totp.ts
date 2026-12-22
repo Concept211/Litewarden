@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // RFC 6238 TOTP on WebCrypto. Accepts a bare base32 secret, an otpauth:// URI or a steam:// secret.
 import { buf } from './bytes';
+import { t } from '../shared/i18n';
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const STEAM_CHARS = '23456789BCDFGHJKMNPQRTVWXY';
@@ -20,7 +21,7 @@ export function base32decode(s: string): Uint8Array {
   const out: number[] = [];
   for (const ch of clean) {
     const i = B32.indexOf(ch);
-    if (i < 0) throw new Error(`The 2FA secret has an invalid character (“${ch}”).`);
+    if (i < 0) throw new Error(t('The 2FA secret has an invalid character (“{ch}”).', { ch }));
     val = (val << 5) | i;
     bits += 5;
     if (bits >= 8) {

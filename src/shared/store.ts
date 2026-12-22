@@ -10,6 +10,7 @@ import { DEFAULT_GEN, type GenOptions } from '../core/generator';
 import type { Draft } from '../core/edit';
 import type { ListItem } from '../core/vault';
 import type { SiteRule } from './rules';
+import type { Lang } from './i18n';
 import type { Sealed } from './vaultkey';
 
 export interface Account {
@@ -73,6 +74,8 @@ export interface Settings {
   cardFrames: Record<string, string[]>;
   /** How long the last shared link was set to last; the next one starts there. */
   shareLasts: ShareLasts;
+  /** Interface language: 'auto' follows the browser, otherwise English or 简体中文. */
+  language: Lang;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -101,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fillCardCode: true,
   cardFrames: {},
   shareLasts: '7d',
+  language: 'auto',
 };
 
 /** Popup sizes in CSS px (Chrome caps popups at 800 x 600). */

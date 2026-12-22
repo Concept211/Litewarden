@@ -49,6 +49,7 @@ import {
   type Tokens,
 } from '../../core';
 import { walletOf } from '../../core/wallet';
+import { t } from '../../shared/i18n';
 import type { Folder, ItemDetail, Progress, ShareMade, ShareUpload, StateInfo } from '../../shared/messages';
 import { dropKey, seal, unseal, type Sealed } from '../../shared/vaultkey';
 import { getSettings, local, mem, type Account, type IndexItem, type Session, type SessionStore } from '../../shared/store';
@@ -77,7 +78,7 @@ let apiCache: Api | null = null;
 let accountEpoch = 0;
 export async function api(): Promise<Api> {
   const { account, tokens } = await local.get('account', 'tokens');
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   if (!apiCache || apiCache.base !== account.server) {
     const born = accountEpoch;
     apiCache = new Api(account.server, { deviceId: account.deviceId, tokens: tokens ?? null, onTokens: (t) => void (born === accountEpoch && local.set({ tokens: t })) });
@@ -95,7 +96,7 @@ export function broadcast(ev: Progress): void {
 let keysCache: { at: number; keys: Keys } | null = null;
 export async function sessionKeys(): Promise<Keys> {
   const { session } = await mem.get('session');
-  if (!session) throw new UserError('Litewarden is locked.');
+  if (!session) throw new UserError(t('Litewarden is locked.'));
   if (keysCache?.at === session.unlockedAt) return keysCache.keys;
   const orgKeys = new Map<string, SymKey>();
   for (const [id, raw] of Object.entries(session.orgKeys)) orgKeys.set(id, C.symKey(b64decode(raw)));
@@ -108,7 +109,7 @@ let vaultCache: SyncResponse | null = null;
 export async function vault(): Promise<SyncResponse> {
   if (vaultCache) return vaultCache;
   const { vault: v } = await local.get('vault');
-  if (!v) throw new UserError('No vault on this device yet. Sync first.');
+  if (!v) throw new UserError(t('No vault on this device yet. Sync first.'));
   vaultCache = v;
   return v;
 }
@@ -147,7 +148,7 @@ export async function checkServer(url: string) {
   try {
     base = normalizeServerUrl(url);
   } catch {
-    throw new UserError('Enter the full address, like https://vault.example.com');
+    throw new UserError(t('Enter the full address, like https://vault.example.com'));
   }
   const a = new Api(base);
   const info = await Promise.race([
@@ -166,7 +167,7 @@ export async function login(p: { server: string; email: string; password: string
   const a = new Api(server, { deviceId });
   const serverInfo = await a.serverInfo();
   if (serverInfo.tooOld) {
-    throw new UserError(`This server runs Vaultwarden ${serverInfo.version}. Litewarden needs 1.35.0 or later. Update Vaultwarden, then try again.`);
+    throw new UserError(t('This server runs Vaultwarden {version}. Litewarden needs 1.35.0 or later. Update Vaultwarden, then try again.', { version: serverInfo.version ?? '' }));
   }
   const kdf = await a.prelogin(email);
   // Below Bitwarden's own hard floor: stop before the password is used for anything.
@@ -193,7 +194,7 @@ export async function login(p: { server: string; email: string; password: string
   if (typeof remember === 'string' && remember) await local.set({ twoFactorRemember: { ...twoFactorRemember, [email]: remember } });
 
   const stretched = await C.stretchMasterKey(masterKey);
-  if (!tok.Key) throw new UserError('The server did not send the account key.');
+  if (!tok.Key) throw new UserError(t('The server did not send the account key.'));
   const userKey = C.symKey(await C.decryptBytes(tok.Key, stretched));
   // A different account replaces everything from the old one.
   if (prev && (prev.email !== email || prev.server !== server)) await wipeLocalVault();
@@ -246,11 +247,11 @@ async function startSession(userKey: SymKey, orgKeys: Record<string, string> = {
 /** The master password against the account, with the 5-tries-then-a-minute lockout. Returns the user key. */
 async function checkMasterPassword(password: string): Promise<SymKey> {
   const [{ account }, { lockout }] = await Promise.all([local.get('account'), mem.get('lockout')]);
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   const floor = checkKdf(account.kdf);
   if (floor.level === 'refuse') throw new WeakKdf(floor.reasons.join(', '));
   const lo = lockout ?? { pwFails: 0, pwUntil: 0, pinFails: 0 };
-  if (lo.pwUntil > Date.now()) throw new LockedOut('Too many tries. Wait a minute, then try again.', { cause: lo.pwUntil });
+  if (lo.pwUntil > Date.now()) throw new LockedOut(t('Too many tries. Wait a minute, then try again.'), { cause: lo.pwUntil });
   let userKey: SymKey;
   try {
     ({ userKey } = await unlockWithPassword(C, password, account.email, account.kdf, account.encUserKey));
@@ -259,10 +260,10 @@ async function checkMasterPassword(password: string): Promise<SymKey> {
     const pwFails = lo.pwFails + 1;
     const pwUntil = pwFails >= PW_TRIES ? Date.now() + PW_WAIT_MS : 0;
     await mem.set({ lockout: { ...lo, pwFails: pwUntil ? 0 : pwFails, pwUntil } });
-    if (pwUntil) throw new LockedOut('Too many tries. You can try again in 1 minute.', { cause: pwUntil });
+    if (pwUntil) throw new LockedOut(t('Too many tries. You can try again in 1 minute.'), { cause: pwUntil });
     const left = PW_TRIES - pwFails;
     const e = new WrongPassword();
-    e.message = `That's not the master password for ${account.email}. Check Caps Lock and try again. ${left} ${left === 1 ? 'try' : 'tries'} left before a 1-minute wait.`;
+    e.message = t("That's not the master password for {email}. Check Caps Lock and try again. {left} {try} left before a 1-minute wait.", { email: account.email, left, try: t(left === 1 ? 'try' : 'tries') });
     throw e;
   }
   return userKey;
@@ -283,13 +284,13 @@ async function pinKey(pin: string, account: Account) {
 
 export async function setPin(pin: string | null) {
   const { account } = await local.get('account');
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   if (pin == null) {
     await mem.set({ pinWrapped: null });
     await local.set({ pinWrapped: null });
     return;
   }
-  if (!/^\d{6}$/.test(pin)) throw new UserError('The PIN is 6 digits.');
+  if (!/^\d{6}$/.test(pin)) throw new UserError(t('The PIN is 6 digits.'));
   const keys = await sessionKeys();
   const wrapped = await C.encryptBytes(keys.userKey.raw, await pinKey(pin, account));
   const settings = await getSettings();
@@ -300,8 +301,8 @@ export async function setPin(pin: string | null) {
 export async function unlockPin(pin: string) {
   const [{ account, pinWrapped: diskPin }, { pinWrapped: memPin, lockout }] = await Promise.all([local.get('account', 'pinWrapped'), mem.get('pinWrapped', 'lockout')]);
   const wrapped = memPin ?? diskPin;
-  if (!account) throw new UserError('Not signed in.');
-  if (!wrapped) throw new UserError('PIN unlock is off. Use your master password.');
+  if (!account) throw new UserError(t('Not signed in.'));
+  if (!wrapped) throw new UserError(t('PIN unlock is off. Use your master password.'));
   const lo = lockout ?? { pwFails: 0, pwUntil: 0, pinFails: 0 };
   let raw: Uint8Array;
   try {
@@ -311,13 +312,13 @@ export async function unlockPin(pin: string) {
     if (pinFails >= PIN_TRIES) {
       await mem.set({ pinWrapped: null, lockout: { ...lo, pinFails: 0 } });
       await local.set({ pinWrapped: null });
-      throw new WrongPin('Too many wrong PINs, so PIN unlock is now off. Use your master password, then set the PIN again in Settings.', {
+      throw new WrongPin(t('Too many wrong PINs, so PIN unlock is now off. Use your master password, then set the PIN again in Settings.'), {
         cause: 'disabled',
       });
     }
     await mem.set({ lockout: { ...lo, pinFails } });
     const left = PIN_TRIES - pinFails;
-    throw new WrongPin(`Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left, then you'll need the master password.`);
+    throw new WrongPin(t("Wrong PIN. {left} {try} left, then you'll need the master password.", { left, try: t(left === 1 ? 'try' : 'tries') }));
   }
   await startSession(C.symKey(raw));
   await rebuildFromLocal().catch(() => {});
@@ -440,7 +441,7 @@ export function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
 function syncError(err: unknown, server: string): Error {
   if (err instanceof ApiError) {
     const host = server.replace(/^https?:\/\//, '');
-    return new UserError(err.status === 429 ? `${host} is limiting requests right now. Wait a minute, then try again.` : `${host} answered with an error (HTTP ${err.status}).`);
+    return new UserError(err.status === 429 ? t('{host} is limiting requests right now. Wait a minute, then try again.', { host }) : t('{host} answered with an error (HTTP {status}).', { host, status: err.status }));
   }
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -566,7 +567,7 @@ function hostsOf(uris: Array<{ uri: string }>): string[] {
 export async function fullItem(id: string): Promise<FullItem> {
   const [keys, v] = await Promise.all([sessionKeys(), vault()]);
   const c = v.ciphers.find((x) => x.id === id);
-  if (!c) throw new UserError('That item is no longer in the vault. Sync and try again.');
+  if (!c) throw new UserError(t('That item is no longer in the vault. Sync and try again.'));
   return decryptItem(C, c, keys);
 }
 
@@ -642,7 +643,7 @@ export async function folders(): Promise<Folder[]> {
 export async function itemDetail(id: string): Promise<ItemDetail> {
   const [keys, v] = await Promise.all([sessionKeys(), vault()]);
   const c = v.ciphers.find((x) => x.id === id && !x.deletedDate);
-  if (!c) throw new UserError('That item is no longer in the vault. Sync and try again.');
+  if (!c) throw new UserError(t('That item is no longer in the vault. Sync and try again.'));
   const locked = c.reprompt === 1 && !isConfirmed(id);
   const full = await decryptItem(C, c, keys);
   const item = locked ? lockedView(full) : full;
@@ -665,13 +666,13 @@ export async function itemDetail(id: string): Promise<ItemDetail> {
 /** Plain words for a failed write. The editor stays open with the user's changes either way. */
 function writeError(err: unknown, server: string, verb: string): Error {
   const host = server.replace(/^https?:\/\//, '');
-  if (err instanceof ServerUnreachable) return new UserError(`Can't reach ${host}, so nothing was ${verb}. Your changes are still here; try again when the server is back.`);
+  if (err instanceof ServerUnreachable) return new UserError(t("Can't reach {host}, so nothing was {verb}. Your changes are still here; try again when the server is back.", { host, verb: t(verb) }));
   if (err instanceof ApiError) {
     const msg = serverMessage(err.body).replace(/\.+$/, '');
-    if (/out of date|revision/i.test(msg)) return new UserError('This item changed on another device after you opened it. Nothing was saved. Close the editor, sync, then make the change again.');
-    if (err.status === 401 || err.status === 403) return new UserError(`${host} said you're not allowed to change this item.${msg ? ` (${msg})` : ''}`);
-    if (err.status === 429) return new UserError('The server is limiting requests right now. Wait a minute, then save again.');
-    return new UserError(`${host} didn't accept it${msg ? `: ${msg}` : ` (HTTP ${err.status})`}. Nothing was ${verb}.`);
+    if (/out of date|revision/i.test(msg)) return new UserError(t('This item changed on another device after you opened it. Nothing was saved. Close the editor, sync, then make the change again.'));
+    if (err.status === 401 || err.status === 403) return new UserError(t("{host} said you're not allowed to change this item.{detail}", { host, detail: msg ? ` (${msg})` : '' }));
+    if (err.status === 429) return new UserError(t('The server is limiting requests right now. Wait a minute, then save again.'));
+    return new UserError(t("{host} didn't accept it{detail}. Nothing was {verb}.", { host, detail: msg ? `: ${msg}` : ` (HTTP ${err.status})`, verb: t(verb) }));
   }
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -680,10 +681,10 @@ export async function saveItem(id: string | null, draft: Draft): Promise<{ id: s
   const bad = validateDraft(draft);
   if (bad) throw new UserError(bad);
   const [keys, v, { account }] = await Promise.all([sessionKeys(), vault(), local.get('account')]);
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   const original = id ? (v.ciphers.find((x) => x.id === id && !x.deletedDate) ?? null) : null;
-  if (id && !original) throw new UserError('That item is no longer in the vault. Sync and try again.');
-  if (original?.organizationId && original.edit === false) throw new UserError("You can view this organization item but not change it.");
+  if (id && !original) throw new UserError(t('That item is no longer in the vault. Sync and try again.'));
+  if (original?.organizationId && original.edit === false) throw new UserError(t('You can view this organization item but not change it.'));
   const body = await encryptDraft(C, draft, keys, { original, encryptedFor: account.userId || v.profile.id });
   const a = await api();
   let saved: Cipher;
@@ -698,7 +699,7 @@ export async function saveItem(id: string | null, draft: Draft): Promise<{ id: s
 
 export async function trashItem(id: string): Promise<void> {
   const { account } = await local.get('account');
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   try {
     await (await api()).trashCipher(id);
   } catch (err) {
@@ -768,14 +769,14 @@ async function removeLocalNow(id: string) {
 /** Plain words for a failed share. Nothing is made, and the screen keeps what was typed. */
 function shareError(err: unknown, server: string): Error {
   const host = server.replace(/^https?:\/\//, '');
-  if (err instanceof ServerUnreachable) return new UserError(`Can't reach ${host}, so no link was made. Your message is still here; try again when the server is back.`);
+  if (err instanceof ServerUnreachable) return new UserError(t("Can't reach {host}, so no link was made. Your message is still here; try again when the server is back.", { host }));
   if (err instanceof ApiError) {
     const msg = serverMessage(err.body).replace(/\.+$/, '');
     // Vaultwarden gives the policy's answer for both a server with Sends off and an organization's policy.
-    if (/only able to delete an existing send|sends? (is|are) disabled/i.test(msg)) return new UserError(`Shared links are turned off for this account, on ${host} or by an organization's policy. Whoever runs it can turn them on.`);
-    if (err.status === 413) return new UserError(`That's more than ${host} accepts. Ask whoever runs the server, or share something smaller.`);
-    if (err.status === 429) return new UserError('The server is limiting requests right now. Wait a minute, then try again.');
-    return new UserError(`${host} didn't make the link${msg ? `: ${msg}` : ` (HTTP ${err.status})`}.`);
+    if (/only able to delete an existing send|sends? (is|are) disabled/i.test(msg)) return new UserError(t("Shared links are turned off for this account, on {host} or by an organization's policy. Whoever runs it can turn them on.", { host }));
+    if (err.status === 413) return new UserError(t("That's more than {host} accepts. Ask whoever runs the server, or share something smaller.", { host }));
+    if (err.status === 429) return new UserError(t('The server is limiting requests right now. Wait a minute, then try again.'));
+    return new UserError(t("{host} didn't make the link{detail}.", { host, detail: msg ? `: ${msg}` : ` (HTTP ${err.status})` }));
   }
   return err instanceof Error ? err : new Error(String(err));
 }
@@ -812,19 +813,19 @@ export async function shares(fresh: boolean): Promise<{ rows: ShareRow[]; policy
 
 async function requireAccount() {
   const { account } = await local.get('account');
-  if (!account) throw new UserError('Not signed in.');
+  if (!account) throw new UserError(t('Not signed in.'));
   return account;
 }
 
 /** A picked end that has gone by while the screen sat open, say. */
 function checkUntil(o: ShareOptions, now = Date.now()) {
-  if (o.until != null && !(o.until > now && o.until < now + SHARE_MAX_MS)) throw new UserError(SHARE_DATE_ERR);
+  if (o.until != null && !(o.until > now && o.until < now + SHARE_MAX_MS)) throw new UserError(t(SHARE_DATE_ERR));
 }
 
 export async function shareText(options: ShareOptions, text: string): Promise<ShareMade> {
-  if (!text.trim()) throw new UserError('Write the message first.');
+  if (!text.trim()) throw new UserError(t('Write the message first.'));
   checkUntil(options);
-  if ((await sharePolicyNow()).disabled) throw new UserError("Your organization's policy doesn't allow shared links.");
+  if ((await sharePolicyNow()).disabled) throw new UserError(t("Your organization's policy doesn't allow shared links."));
   const [{ userKey }, account, a] = await Promise.all([sessionKeys(), requireAccount(), api()]);
   const { body, material } = await buildTextSend(C, options, text, userKey);
   let saved: SendRecord;
@@ -838,9 +839,9 @@ export async function shareText(options: ShareOptions, text: string): Promise<Sh
 }
 
 export async function shareFileStart(options: ShareOptions, fileName: string, size: number): Promise<ShareUpload> {
-  if (size > MAX_SHARE_BYTES) throw new UserError('That file is over the 100 MB limit.');
+  if (size > MAX_SHARE_BYTES) throw new UserError(t('That file is over the 100 MB limit.'));
   checkUntil(options);
-  if ((await sharePolicyNow()).disabled) throw new UserError("Your organization's policy doesn't allow shared links.");
+  if ((await sharePolicyNow()).disabled) throw new UserError(t("Your organization's policy doesn't allow shared links."));
   const [{ userKey }, account, a] = await Promise.all([sessionKeys(), requireAccount(), api()]);
   const { body, material, encName } = await buildFileSend(C, options, fileName, size, userKey);
   let slot;
@@ -852,7 +853,7 @@ export async function shareFileStart(options: ShareOptions, fileName: string, si
   // Bitwarden's cloud sends files to its storage provider, which this doesn't speak yet.
   if (slot.fileUploadType) {
     await a.deleteSend(slot.sendResponse.id).catch(() => {});
-    throw new UserError("Sharing files isn't available on Bitwarden's cloud yet. Share a message instead.");
+    throw new UserError(t("Sharing files isn't available on Bitwarden's cloud yet. Share a message instead."));
   }
   // The token and the bytes go to the page: a worker is stopped if a response takes over 30 seconds, which a big
   // upload easily does, while the pop-out window keeps going. Both stay in that page's memory.
@@ -879,7 +880,7 @@ export async function shareFileEnd(id: string, ok: boolean): Promise<ShareRow | 
 export async function shareLink(id: string): Promise<ShareMade> {
   const [{ userKey }, v, a] = await Promise.all([sessionKeys(), vault(), api()]);
   const s = v.sends?.find((x) => x.id === id);
-  if (!s) throw new UserError('That link is gone. It may have expired or been deleted.');
+  if (!s) throw new UserError(t('That link is gone. It may have expired or been deleted.'));
   return { link: sendLink(a.urls, s.accessId, await C.decryptBytes(s.key, userKey)), row: await readShare(C, s, userKey) };
 }
 
@@ -892,7 +893,7 @@ export async function shareDelete(id: string): Promise<void> {
     // Already gone on the server: that's what was asked for.
     if (!(err instanceof ApiError && err.status === 404)) {
       const host = account.server.replace(/^https?:\/\//, '');
-      throw err instanceof ServerUnreachable ? new UserError(`Can't reach ${host}, so the link still works. Try again when the server is back.`) : shareError(err, account.server);
+      throw err instanceof ServerUnreachable ? new UserError(t("Can't reach {host}, so the link still works. Try again when the server is back.", { host })) : shareError(err, account.server);
     }
   }
   await writeSends((list) => list.filter((x) => x.id !== id));

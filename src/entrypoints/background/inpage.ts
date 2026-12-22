@@ -15,6 +15,7 @@ import { fillForm, fillFrame } from './fill';
 import { forgetGenerated, generatedPassword, keepGenerated, missedFor, pruneGenerated } from './generated';
 import * as S from './session';
 import { forgetTotpTab, onUnlockedTotp, openTotpSurface, twofaCs } from './twofa';
+import { t as tr } from '../../shared/i18n';
 
 const MAX_AGE = 10 * 60_000;
 
@@ -74,7 +75,7 @@ async function addSurface(s: Surface): Promise<string> {
 /** The surface behind a request from one of our framed pages, checked against the tab it runs in. */
 async function surface(t: string, sender: chrome.runtime.MessageSender): Promise<Surface> {
   const s = (await surfaces())[t];
-  if (!s || (sender.tab?.id != null && sender.tab.id !== s.tabId)) throw new S.UserError('This Litewarden window has expired. Close it and try again.');
+  if (!s || (sender.tab?.id != null && sender.tab.id !== s.tabId)) throw new S.UserError(tr('This Litewarden window has expired. Close it and try again.'));
   return s;
 }
 
@@ -93,7 +94,7 @@ async function menuData(t: string, sender: chrome.runtime.MessageSender): Promis
   const [st, { index }, { recent }, { account }, settings] = await Promise.all([S.state(), mem.get('index'), local.get('recent'), local.get('account'), getSettings()]);
   const offer: MenuData['offer'] = s.offer ?? 'login';
   const gen = s.gen ? { ...s.gen, options: settings.gen } : null;
-  const base = { site: siteName(hostOf(s.url)), server: account?.server ?? null, theme: settings.theme, totp: {}, offer, pin: st.pinEnabled && settings.pinInMenu, gen, missed: null as MenuData['missed'] };
+  const base = { site: siteName(hostOf(s.url)), server: account?.server ?? null, theme: settings.theme, lang: settings.language, totp: {}, offer, pin: st.pinEnabled && settings.pinInMenu, gen, missed: null as MenuData['missed'] };
   if (st.status !== 'unlocked' || !index) return { ...base, status: st.status, items: [] };
   if (s.gen) base.missed = await missedFor(s.url).catch(() => null);
   // A box that wants a new password: saved ones don't go there.
@@ -155,13 +156,13 @@ async function putGenerated(s: Surface, t: string, password: string): Promise<nu
 
 async function genSurface(t: string, sender: chrome.runtime.MessageSender): Promise<Surface> {
   const s = await surface(t, sender);
-  if (s.kind !== 'menu' || !s.gen) throw new S.UserError('This box is not a password box.');
+  if (s.kind !== 'menu' || !s.gen) throw new S.UserError(tr('This box is not a password box.'));
   return s;
 }
 
 async function menuGenFill(t: string, password: string, sender: chrome.runtime.MessageSender) {
   const s = await genSurface(t, sender);
-  if (!password || password.length > 128) throw new S.UserError('That password can not be used.');
+  if (!password || password.length > 128) throw new S.UserError(tr('That password can not be used.'));
   // Kept before the page gets it: there's no moment when only the page has it.
   const id = await keepGenerated(new URL(s.url).origin, password);
   const filled = await putGenerated(s, t, password);
@@ -176,7 +177,7 @@ async function menuMissed(t: string, id: string, act: Api['menuMissed'][0]['act'
     return { filled: 0 };
   }
   const password = await generatedPassword(new URL(s.url).origin, id);
-  if (!password) throw new S.UserError('That password is no longer kept.');
+  if (!password) throw new S.UserError(tr('That password is no longer kept.'));
   if (act === 'fill') return { filled: await putGenerated(s, t, password) };
   // Save: the usual card. With one login on the site this is most likely its new password, and the card has an Undo.
   const { index } = await mem.get('index');
@@ -193,7 +194,7 @@ async function menuMissed(t: string, id: string, act: Api['menuMissed'][0]['act'
 /** The PIN typed in the locked menu. Same tries and lockout as the popup's PIN. */
 async function menuUnlock(t: string, pin: string, sender: chrome.runtime.MessageSender) {
   await surface(t, sender);
-  if (!(await getSettings()).pinInMenu) throw new S.UserError('Unlock in the toolbar popup.');
+  if (!(await getSettings()).pinInMenu) throw new S.UserError(tr('Unlock in the toolbar popup.'));
   return S.unlockPin(pin);
 }
 
@@ -282,14 +283,14 @@ async function answer(t: string, sender: chrome.runtime.MessageSender): Promise<
 
 async function promptData(t: string, error?: string): Promise<PromptData> {
   const p = (await pendings())[t];
-  if (!p) throw new S.UserError('This prompt has expired.');
+  if (!p) throw new S.UserError(tr('This prompt has expired.'));
   const [settings, folders, item, { account }] = await Promise.all([
     getSettings(),
     p.kind === 'save' && (await mem.get('session')).session ? S.folders().catch(() => []) : Promise.resolve([]),
     p.itemId ? S.fullItem(p.itemId).catch(() => null) : Promise.resolve(null),
     local.get('account'),
   ]);
-  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), username: p.username, password: p.password, itemName: item?.name ?? null, folders, theme: settings.theme, server: account?.server ?? null, ...(error ? { error } : {}) };
+  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), username: p.username, password: p.password, itemName: item?.name ?? null, folders, theme: settings.theme, lang: settings.language, server: account?.server ?? null, ...(error ? { error } : {}) };
 }
 
 export function draftFrom(it: FullItem): Draft {
@@ -298,7 +299,7 @@ export function draftFrom(it: FullItem): Draft {
 
 async function promptAct(a: Api['promptAct'][0], sender: chrome.runtime.MessageSender): Promise<PromptData> {
   const p = (await pendings())[a.token];
-  if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError('This prompt has expired.');
+  if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError(tr('This prompt has expired.'));
   const host = hostOf(p.url);
   try {
     if (a.act === 'notnow') {
@@ -352,7 +353,8 @@ async function promptAct(a: Api['promptAct'][0], sender: chrome.runtime.MessageS
 }
 
 async function basicData(p: PendingSave): Promise<PromptData> {
-  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), username: p.username, password: p.password, itemName: null, folders: [], theme: (await getSettings()).theme, server: (await local.get('account')).account?.server ?? null };
+  const [settings, { account }] = await Promise.all([getSettings(), local.get('account')]);
+  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), username: p.username, password: p.password, itemName: null, folders: [], theme: settings.theme, lang: settings.language, server: account?.server ?? null };
 }
 
 async function closePrompt(t: string, tabId: number) {
@@ -459,14 +461,14 @@ export const inpageHandlers: ExtHandlers = {
   },
   promptData: async ({ token: t }, sender) => {
     const p = (await pendings())[t];
-    if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError('This prompt has expired.');
+    if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError(tr('This prompt has expired.'));
     return promptData(t);
   },
   promptAct: (a, sender) => promptAct(a, sender),
   teachData: async ({ token: t }, sender) => {
     const s = await surface(t, sender);
-    const { account } = await local.get('account');
-    return { site: siteName(hostOf(s.url)), server: account?.server ?? null, state: s.teach ?? { step: 1, username: null, password: null, totp: null } };
+    const [{ account }, settings] = await Promise.all([local.get('account'), getSettings()]);
+    return { site: siteName(hostOf(s.url)), server: account?.server ?? null, state: s.teach ?? { step: 1, username: null, password: null, totp: null }, lang: settings.language };
   },
   teachAct: ({ token: t, act }, sender) => teachAct(t, act, sender),
   startTeach: ({ tabId }) => startTeach(tabId),
@@ -503,6 +505,7 @@ export const csHandlers: CsHandlers = {
       rule: siteRules?.[host] ?? null,
       prompt,
       theme: settings.theme,
+      lang: settings.language,
     };
   },
   'cs:open': async ({ kind, token: given, offer, gen }, sender) => {
@@ -513,13 +516,13 @@ export const csHandlers: CsHandlers = {
     if (kind === 'totp') return openTotpSurface(given, s);
     if (kind === 'prompt') {
       const p = given ? (await pendings())[given] : null;
-      if (!p || p.tabId !== s.tabId) throw new S.UserError('No prompt waiting.');
+      if (!p || p.tabId !== s.tabId) throw new S.UserError(tr('No prompt waiting.'));
       if (p.state === 'ask' && p.kind !== 'locked') {
         // Asked again on a later page: the vault may have changed since the submit (saved another way, synced).
         const d = await decide(p.url, { username: p.username, password: p.password, current: p.current, isNew: false }, await getSettings());
         if (!d) {
           await setPending(given!, null);
-          throw new S.UserError('Nothing to save.');
+          throw new S.UserError(tr('Nothing to save.'));
         }
         if (d.kind !== p.kind || d.itemId !== p.itemId) await setPending(given!, { ...p, ...d });
       }

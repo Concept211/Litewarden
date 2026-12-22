@@ -3,6 +3,7 @@
 // the editor changed, so anything Litewarden doesn't edit (passkeys, attachments, SSH keys, and any part a caller
 // leaves out of the draft) goes back to the server untouched.
 import type { Cipher } from './api';
+import { t } from '../shared/i18n';
 import { b64encode, buf, utf8 } from './bytes';
 import { cardLabel } from './cards';
 import type { Crypto, SymKey } from './crypto/types';
@@ -51,13 +52,13 @@ async function uriChecksum(c: Crypto, uri: string, key: SymKey): Promise<string>
 const blank = (v: string | null | undefined) => (v == null || v.trim() === '' ? null : v);
 
 export function validateDraft(d: Draft): string | null {
-  if (!d.name.trim()) return 'Give it a name.';
+  if (!d.name.trim()) return t('Give it a name.');
   for (const u of d.login?.uris ?? []) {
     if (u.match === 4) {
       try {
         new RegExp(u.uri);
       } catch {
-        return `“${u.uri}” isn't a valid regular expression.`;
+        return t('“{uri}” isn\'t a valid regular expression.', { uri: u.uri });
       }
     }
   }

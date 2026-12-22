@@ -2,6 +2,7 @@
 // Service worker: message router, auto-lock and clipboard alarms, per-tab login matching, toolbar icon.
 import { matchesPage } from '../../core';
 import type { Api, CsApi, Req } from '../../shared/messages';
+import { setLang, t } from '../../shared/i18n';
 import { fenceStorage, getSettings, local, mem, type IndexItem, type Settings } from '../../shared/store';
 import { clearClipboard, rememberCopy } from './clipboard';
 import { fill } from './fill';
@@ -57,6 +58,7 @@ const handlers: Handlers = {
     const { settings } = await local.get('settings');
     const next: Settings = { ...(await getSettings()), ...settings, ...patch };
     await local.set({ settings: next });
+    if ('language' in patch) setLang(next.language);
     if ('lockMinutes' in patch) await S.touch();
     if ('lockOnClose' in patch) {
       const { session } = await mem.get('session');
@@ -69,7 +71,7 @@ const handlers: Handlers = {
     if ('liveSync' in patch) await (next.liveSync ? startLive() : stopLive('off'));
     if ('syncMinutes' in patch) await armSyncAlarm();
     // Content scripts follow these (field icons, focus menu, save prompts).
-    if (['fieldIcon', 'iconOffSites', 'menuOnFocus', 'savePrompt', 'neverSaveSites', 'theme', 'fillForms'].some((k) => k in patch)) await refreshAll();
+    if (['fieldIcon', 'iconOffSites', 'menuOnFocus', 'savePrompt', 'neverSaveSites', 'theme', 'fillForms', 'language'].some((k) => k in patch)) await refreshAll();
     return next;
   },
   getItem: ({ id }) => S.itemDetail(id),
@@ -114,7 +116,7 @@ async function openPopout(): Promise<{ windowId: number }> {
     focused: true,
     ...(popoutBounds ?? { width: 400, height: 660 }),
   });
-  if (w?.id == null) throw new Error("Chrome didn't open the window.");
+  if (w?.id == null) throw new Error(t("Chrome didn't open the window."));
   await mem.set({ popoutId: w.id });
   return { windowId: w.id };
 }
@@ -153,8 +155,13 @@ async function setIcon(unlocked: boolean) {
   await chrome.action.setIcon({
     path: unlocked ? { 16: '/icon/16.png', 32: '/icon/32.png', 48: '/icon/48.png', 128: '/icon/128.png' } : { 16: `/icon/${p}16.png`, 32: `/icon/${p}32.png` },
   });
-  await chrome.action.setTitle({ title: unlocked ? 'Litewarden' : 'Litewarden (locked)' });
+  await chrome.action.setTitle({ title: unlocked ? 'Litewarden' : t('Litewarden (locked)') });
 }
+
+/** The UI language, read once the settings are loaded; handlers wait for it so the first reply is translated. */
+const langReady = getSettings()
+  .then((s) => setLang(s.language))
+  .catch(() => {});
 
 export default defineBackground(() => {
   void fenceStorage();
@@ -179,7 +186,7 @@ export default defineBackground(() => {
     // from a per-session dynamic id) use these. Content scripts have their own small channel below.
     if (sender.id !== chrome.runtime.id || !/^chrome-extension:\/\//.test(sender.url ?? '')) return false;
     const h = handlers[msg.type] as (d: unknown, s: chrome.runtime.MessageSender) => unknown;
-    Promise.resolve()
+    langReady
       .then(() => h(msg.data, sender))
       .then((data) => reply({ ok: true, data }))
       .catch((err) => reply({ ok: false, error: serializeError(err) }));
@@ -204,12 +211,14 @@ export default defineBackground(() => {
   // icon too) or the toolbar button: "Show Litewarden icons in fields" hides or shows every field icon at once, for
   // screenshots. Chrome keeps the items across restarts, so they're made once per install or update.
   chrome.runtime.onInstalled.addListener(() => {
-    chrome.contextMenus.removeAll(() => {
-      chrome.contextMenus.create({ id: 'open-menu', title: 'Fill with Litewarden', contexts: ['editable'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
-      void getSettings().then((st) =>
-        chrome.contextMenus.create({ id: 'icons', type: 'checkbox', checked: st.fieldIcon, title: 'Show Litewarden icons in fields', contexts: ['page', 'frame', 'action'] }),
-      );
-    });
+    void langReady.then(() =>
+      chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({ id: 'open-menu', title: t('Fill with Litewarden'), contexts: ['editable'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
+        void getSettings().then((st) =>
+          chrome.contextMenus.create({ id: 'icons', type: 'checkbox', checked: st.fieldIcon, title: t('Show Litewarden icons in fields'), contexts: ['page', 'frame', 'action'] }),
+        );
+      }),
+    );
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === 'open-menu' && tab?.id != null) void openMenuAt(tab.id, info.frameId ?? 0);
@@ -219,6 +228,12 @@ export default defineBackground(() => {
   chrome.storage.onChanged.addListener((ch, area) => {
     const next = area === 'local' ? (ch.settings?.newValue as Partial<Settings> | undefined) : undefined;
     if (next && 'fieldIcon' in next) chrome.contextMenus.update('icons', { checked: !!next.fieldIcon }, () => void chrome.runtime.lastError);
+    if (next && 'language' in next) {
+      setLang(next.language);
+      void S.state().then((s) => setIcon(s.status === 'unlocked')).catch(() => {});
+      chrome.contextMenus.update('open-menu', { title: t('Fill with Litewarden') }, () => void chrome.runtime.lastError);
+      chrome.contextMenus.update('icons', { title: t('Show Litewarden icons in fields') }, () => void chrome.runtime.lastError);
+    }
   });
 
   chrome.alarms.onAlarm.addListener((a) => {

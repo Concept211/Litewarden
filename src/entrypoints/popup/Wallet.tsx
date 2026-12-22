@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Crypto wallets (mockup "wallet", view A): the address card, the private key and seed phrase, and the wallet form.
 // Also the master password box that items with Bitwarden's re-prompt show before their secrets.
+import { t } from '../../shared/i18n';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Check, Copy, Eye, EyeOff, LockKeyhole, Sparkles, Timer } from 'lucide-preact';
 import type { Draft, FieldDraft } from '../../core/edit';
@@ -41,18 +42,17 @@ export function RepromptBox({ id, title, text, closed, onDone }: { id: string; t
     }
   }
   return (
-    <div class={`lockbox${err ? ' field err' : ''}`} role="group" aria-label="Master password">
+    <div class={`lockbox${err ? ' field err' : ''}`} role="group" aria-label={t("Master password")}>
       <div class="h">
         <LockKeyhole />
-        {open ? 'Type your master password' : title}
+        {open ? t("Type your master password") : title}
       </div>
       {!open ? (
         <>
           <p>{text}</p>
           <button type="button" class="btn sec" onClick={() => setOpen(true)}>
             <Eye />
-            Show
-          </button>
+            {t("Show")}</button>
         </>
       ) : (
         <>
@@ -61,7 +61,7 @@ export function RepromptBox({ id, title, text, closed, onDone }: { id: string; t
             <input
               id="f-reprompt"
               type="password"
-              aria-label="Master password"
+              aria-label={t("Master password")}
               autocomplete="off"
               ref={input}
               value={pw}
@@ -76,16 +76,14 @@ export function RepromptBox({ id, title, text, closed, onDone }: { id: string; t
           </span>
           {err && <span class="f-msg">{err}</span>}
           <div class="acts">
-            <Busy busy={busy} label="Checking" class="btn" type="button" onClick={() => void go()}>
-              Show
-            </Busy>
+            <Busy busy={busy} label={t("Checking")} class="btn" type="button" onClick={() => void go()}>
+              {t("Show")}</Busy>
             {closed && (
               <button type="button" class="btn ghost" onClick={() => (setOpen(false), setErr(null), setPw(''))}>
-                Cancel
-              </button>
+                {t("Cancel")}</button>
             )}
           </div>
-          <p>It's checked on this computer. Nothing is sent to the server.</p>
+          <p>{t("It's checked on this computer. Nothing is sent to the server.")}</p>
         </>
       )}
     </div>
@@ -103,14 +101,14 @@ export function AddressCard({ wallet, copy }: { wallet: Pick<Wallet, 'network' |
     <div class="addr-card" style={{ background: `linear-gradient(135deg, ${a}, ${b} 75%)` }}>
       <div class="t">
         <Coin network={wallet.network} />
-        {net?.name ?? (wallet.network || 'Wallet')}
+        {net?.name ?? (wallet.network || t("Wallet"))}
       </div>
       {s && (
-        <button type="button" class="ib" aria-label="Copy address" title="Copy address" onClick={() => copy(s, 'Address', false)}>
+        <button type="button" class="ib" aria-label={t("Copy address")} title={t("Copy address")} onClick={() => copy(s, 'Address', false)}>
           <Copy />
         </button>
       )}
-      <small>Public address</small>
+      <small>{t("Public address")}</small>
       {s.length > 14 ? (
         <div class="a">
           <b>{s.slice(0, 6)}</b>
@@ -118,7 +116,7 @@ export function AddressCard({ wallet, copy }: { wallet: Pick<Wallet, 'network' |
           <b>{s.slice(-4)}</b>
         </div>
       ) : (
-        <div class={`a${s ? '' : ' none'}`}>{s || 'None saved'}</div>
+        <div class={`a${s ? '' : ' none'}`}>{s || t("None saved")}</div>
       )}
     </div>
   );
@@ -133,13 +131,13 @@ export function WalletSecrets({ wallet, copy }: { wallet: Wallet; copy: CopyFn }
   const words = seedWords(wallet.seed);
   useEffect(() => {
     if (left <= 0) return;
-    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
-    return () => clearTimeout(t);
+    const h = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(h);
   }, [left]);
   useEffect(() => {
     if (!showKey) return;
-    const t = setTimeout(() => setShowKey(false), HIDE_AFTER * 1000);
-    return () => clearTimeout(t);
+    const h = setTimeout(() => setShowKey(false), HIDE_AFTER * 1000);
+    return () => clearTimeout(h);
   }, [showKey]);
   const shown = left > 0;
   return (
@@ -147,7 +145,7 @@ export function WalletSecrets({ wallet, copy }: { wallet: Wallet; copy: CopyFn }
       {wallet.at.privateKey !== undefined && (
         <div class="group" style={{ marginTop: '10px' }}>
           <Kv
-            label="Private key"
+            label={t("Private key")}
             actions={
               wallet.privateKey && (
                 <>
@@ -157,17 +155,17 @@ export function WalletSecrets({ wallet, copy }: { wallet: Wallet; copy: CopyFn }
               )
             }
           >
-            <div class="mono pw">{wallet.privateKey ? (showKey ? wallet.privateKey : '•'.repeat(16)) : <span class="muted">None</span>}</div>
+            <div class="mono pw">{wallet.privateKey ? (showKey ? wallet.privateKey : '•'.repeat(16)) : <span class="muted">{t("None")}</span>}</div>
           </Kv>
         </div>
       )}
       {wallet.at.seed !== undefined && (
         <>
-          <div class="g-title">Seed phrase{words.length ? ` · ${words.length} words` : ''}</div>
+          <div class="g-title">{t("Seed phrase")}{words.length ? ` · ${t("{n} words", { n: words.length })}` : ''}</div>
           <div class="group">
             {words.length ? (
               <>
-                <div class="seed" aria-label="Seed phrase">
+                <div class="seed" aria-label={t("Seed phrase")}>
                   {words.map((w, i) => (
                     <span>
                       <i>{i + 1}</i>
@@ -178,23 +176,22 @@ export function WalletSecrets({ wallet, copy }: { wallet: Wallet; copy: CopyFn }
                 <div class="seed-bar">
                   <button type="button" class="btn sec" onClick={() => setLeft(shown ? 0 : HIDE_AFTER)}>
                     {shown ? <EyeOff /> : <Eye />}
-                    {shown ? 'Hide' : 'Show'}
+                    {shown ? t("Hide") : t("Show")}
                   </button>
                   <button type="button" class="btn ghost" onClick={() => copy(words.join(' '), 'Seed phrase', true)}>
                     <Copy />
-                    Copy all
-                  </button>
+                    {t("Copy all")}</button>
                   {shown && (
-                    <span class="timer" aria-label={`Hides in ${left} seconds`}>
+                    <span class="timer" aria-label={t("Hides in {n} seconds", { n: left })}>
                       <Timer />
-                      Hides in 0:{String(left).padStart(2, '0')}
+                      {t("Hides in {time}", { time: `0:${String(left).padStart(2, '0')}` })}
                     </span>
                   )}
                 </div>
               </>
             ) : (
-              <Kv label="Seed phrase">
-                <div class="muted">None</div>
+              <Kv label={t("Seed phrase")}>
+                <div class="muted">{t("None")}</div>
               </Kv>
             )}
           </div>
@@ -280,13 +277,13 @@ export function WalletForm({ fields, name, nameErr, onName, onFields }: { fields
   return (
     <>
       <label class={`field${nameErr ? ' err' : ''}`}>
-        <span class="l">Name</span>
+        <span class="l">{t("Name")}</span>
         <span class="inp">
           <input
             id="f-name"
             value={name}
             maxLength={1000}
-            placeholder="Hyperliquid main"
+            placeholder={t("Hyperliquid main")}
             onInput={(e) => {
               onName(val(e));
               if (auto) follow(fields, { address, name: val(e) });
@@ -297,21 +294,21 @@ export function WalletForm({ fields, name, nameErr, onName, onFields }: { fields
       </label>
       <label class={`field${addrBad ? ' err' : ''}`}>
         <span class="l">
-          Public address<small>Optional</small>
+          {t("Public address")}<small>{t("Optional")}</small>
         </span>
         <span class="inp">
-          <input id="f-address" class="mono" autocomplete="off" spellcheck={false} placeholder="0x…, bc1…" value={address} onInput={(e) => follow(withPart(fields, 'address', val(e).trim()), { address: val(e).trim(), name })} />
+          <input id="f-address" class="mono" autocomplete="off" spellcheck={false} placeholder={t("0x…, bc1…")} value={address} onInput={(e) => follow(withPart(fields, 'address', val(e).trim()), { address: val(e).trim(), name })} />
         </span>
         {addrBad && <span class="f-msg">{addrBad}</span>}
       </label>
       <div class="field">
-        <span class="l">Network</span>
+        <span class="l">{t("Network")}</span>
         <div class="net-pick">
           <Coin network={other ? null : network} />
           <select
             class="sel full"
             id="f-network"
-            aria-label="Network"
+            aria-label={t("Network")}
             value={pick}
             onChange={(e) => {
               const v = (e.currentTarget as HTMLSelectElement).value;
@@ -321,55 +318,56 @@ export function WalletForm({ fields, name, nameErr, onName, onFields }: { fields
               if (v === OTHER) setTimeout(() => document.getElementById('f-network-other')?.focus(), 0);
             }}
           >
-            <option value="">Not set</option>
-            <optgroup label="Same 0x address">
+            <option value="">{t("Not set")}</option>
+            <optgroup label={t("Same 0x address")}>
               {NETWORKS.filter((n) => n.evm).map((n) => (
                 <option value={n.id}>{n.name}</option>
               ))}
             </optgroup>
-            <optgroup label="Other networks">
+            <optgroup label={t("Other networks")}>
               {NETWORKS.filter((n) => !n.evm).map((n) => (
                 <option value={n.id}>{n.name}</option>
               ))}
             </optgroup>
-            <option value={OTHER}>Other…</option>
+            <option value={OTHER}>{t("Other…")}</option>
           </select>
         </div>
         {other && (
           <span class="inp" style={{ marginTop: '6px' }}>
-            <input id="f-network-other" aria-label="Network name" placeholder="Network name" value={typed('network')} onInput={(e) => set('network', val(e))} />
+            <input id="f-network-other" aria-label={t("Network name")} placeholder={t("Network name")} value={typed('network')} onInput={(e) => set('network', val(e))} />
           </span>
         )}
         {auto && net && (
           <span class="f-hint">
             <Sparkles />
-            Set from the {auto}.{evm ? ' A 0x address works on many networks.' : ''}
+            {t("Set from the {by}.", { by: t(auto === 'name' ? 'the name' : auto === 'site' ? 'the site' : 'the address') })}
+            {evm ? ` ${t("A 0x address works on many networks.")}` : ''}
           </span>
         )}
       </div>
       <div class={`field${keyCheck && 'bad' in keyCheck ? ' err' : ''}`}>
         <span class="l">
-          Private key<small>Optional</small>
+          {t("Private key")}<small>{t("Optional")}</small>
         </span>
         <span class="inp">
-          <input id="f-key" class={`mono${showKey ? '' : ' masked'}`} aria-label="Private key" autocomplete="off" spellcheck={false} placeholder="Paste the key" value={key} onInput={(e) => set('privateKey', val(e).trim())} />
+          <input id="f-key" class={`mono${showKey ? '' : ' masked'}`} aria-label={t("Private key")} autocomplete="off" spellcheck={false} placeholder={t("Paste the key")} value={key} onInput={(e) => set('privateKey', val(e).trim())} />
           <EyeBtn on={showKey} what="private key" onClick={() => setShowKey(!showKey)} />
         </span>
         {keyCheck && ('bad' in keyCheck ? <span class="f-msg">{keyCheck.bad}</span> : <Ok text={keyCheck.ok} />)}
       </div>
       <div class={`field${seedCheck && 'bad' in seedCheck ? ' err' : ''}`}>
         <span class="l">
-          Seed phrase<small>Optional</small>
+          {t("Seed phrase")}<small>{t("Optional")}</small>
         </span>
         <span class="inp ta">
           <textarea
             id="f-seed"
             class={`mono${showSeed ? '' : ' masked'}`}
-            aria-label="Seed phrase"
+            aria-label={t("Seed phrase")}
             rows={3}
             autocomplete="off"
             spellcheck={false}
-            placeholder="12 or 24 words"
+            placeholder={t("12 or 24 words")}
             value={seed}
             onInput={(e) => set('seed', (e.currentTarget as HTMLTextAreaElement).value)}
             onBlur={(e) => {

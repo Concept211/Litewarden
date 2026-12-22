@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Small shared UI pieces: the Keep mark, site tiles (favicons from the user's own server), the toast with an
 // honest clipboard countdown, busy buttons and the 6-box code input.
+import { t } from '../shared/i18n';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { CreditCard, IdCard, StickyNote, Wallet } from 'lucide-preact';
@@ -198,20 +199,20 @@ export function useToast() {
   return { toast: t, show, hide: () => setT(null) };
 }
 
-export function Toast({ t, onDone }: { t: ToastState | null; onDone: () => void }) {
+export function Toast({ t: toast, onDone }: { t: ToastState | null; onDone: () => void }) {
   const [left, setLeft] = useState(0);
   const [cleared, setCleared] = useState(false);
   useEffect(() => {
-    if (!t) return;
-    setLeft(t.secs);
+    if (!toast) return;
+    setLeft(toast.secs);
     setCleared(false);
-    if (!t.secs) {
+    if (!toast.secs) {
       const h = setTimeout(onDone, 2600);
       return () => clearTimeout(h);
     }
     const start = Date.now();
     const h = setInterval(() => {
-      const l = t.secs - Math.floor((Date.now() - start) / 1000);
+      const l = toast.secs - Math.floor((Date.now() - start) / 1000);
       setLeft(Math.max(0, l));
       if (l <= 0) {
         clearInterval(h);
@@ -220,12 +221,12 @@ export function Toast({ t, onDone }: { t: ToastState | null; onDone: () => void 
       }
     }, 250);
     return () => clearInterval(h);
-  }, [t?.key]);
-  if (!t) return <div id="toast" role="status" />;
+  }, [toast?.key]);
+  if (!toast) return <div id="toast" role="status" />;
   return (
     <div id="toast" class="show" role="status">
-      <span class="t-msg">{cleared ? 'Clipboard cleared' : t.msg}</span>
-      {!cleared && t.secs > 0 && <span class="t-time">Clears in {left} s</span>}
+      <span class="t-msg">{cleared ? t("Clipboard cleared") : toast.msg}</span>
+      {!cleared && toast.secs > 0 && <span class="t-time">{t("Clears in")} {left} s</span>}
     </div>
   );
 }
@@ -325,13 +326,18 @@ export function CodeBoxes({
   );
 }
 
-export function ago(ms: number | undefined | null): string {
-  if (!ms) return 'Not synced yet';
+export function agoShort(ms: number | undefined | null): string {
+  if (!ms) return t('Not synced yet');
   const s = Math.round((Date.now() - ms) / 1000);
-  if (s < 45) return 'Synced just now';
+  if (s < 45) return t('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `Synced ${m} min ago`;
+  if (m < 60) return t('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `Synced ${h} h ago`;
-  return `Synced ${Math.round(h / 24)} d ago`;
+  if (h < 24) return t('{n} h ago', { n: h });
+  return t('{n} d ago', { n: Math.round(h / 24) });
+}
+
+export function ago(ms: number | undefined | null): string {
+  if (!ms) return t('Not synced yet');
+  return t('Synced {when}', { when: agoShort(ms) });
 }

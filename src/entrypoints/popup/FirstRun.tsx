@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Check, CircleAlert, CircleCheck, Eye, EyeOff, Info, LockKeyhole, Server } from 'lucide-preact';
 import type { ServerInfo } from '../../core/api';
+import { t } from '../../shared/i18n';
 import { RemoteError, send, type Progress } from '../../shared/messages';
 import { Busy, CodeBoxes, Keep } from '../../ui/bits';
 import { useAutoFocus } from './focus';
@@ -51,7 +52,7 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
   async function check() {
     const u = url.trim();
     if (!/^(https?:\/\/)?[^/\s]+\.[^/\s]+|^(https?:\/\/)?(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?/i.test(u) || /^https?:\/\/$/i.test(u)) {
-      setUrlErr({ kind: 'bad', text: 'Enter the full address, like https://vault.example.com' });
+      setUrlErr({ kind: 'bad', text: t('Enter the full address, like https://vault.example.com') });
       return;
     }
     setBusy(true);
@@ -59,14 +60,17 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
     setFound(null);
     try {
       const info = await send('checkServer', { url: u });
-      if (info.tooOld) setUrlErr({ kind: 'old', text: `This server runs Vaultwarden ${info.version}. Litewarden needs 1.35.0 or later.` });
+      if (info.tooOld) setUrlErr({ kind: 'old', text: t('This server runs Vaultwarden {version}. Litewarden needs 1.35.0 or later.', { version: info.version ?? '' }) });
       else setFound(info);
     } catch (err) {
       const e = err as RemoteError;
       if (e.name === 'ServerUnreachable')
-        setUrlErr({ kind: 'down', text: `No answer from ${host(u.includes('://') ? u : 'https://' + u)} after 8 seconds. Check the address and that you're on the same network or VPN as the server.` });
+        setUrlErr({
+          kind: 'down',
+          text: t("No answer from {host} after 8 seconds. Check the address and that you're on the same network or VPN as the server.", { host: host(u.includes('://') ? u : 'https://' + u) }),
+        });
       else if (e.name === 'UserError') setUrlErr({ kind: 'bad', text: e.message });
-      else setUrlErr({ kind: 'other', text: `That address answered, but not like a Vaultwarden server. ${e.message}` });
+      else setUrlErr({ kind: 'other', text: t('That address answered, but not like a Vaultwarden server. {message}', { message: e.message }) });
     } finally {
       setBusy(false);
     }
@@ -74,7 +78,7 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
 
   async function signIn(twoFactor?: { provider: number; token: string; remember: boolean }) {
     if (!email.trim() || !pw) {
-      setLoginErr(!email.trim() ? 'Enter your email.' : 'Enter your master password.');
+      setLoginErr(!email.trim() ? t('Enter your email.') : t('Enter your master password.'));
       return;
     }
     setBusy(true);
@@ -92,13 +96,16 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
         if (providers.includes(0)) {
           setStep('twofa');
           setCode('');
-        } else setLoginErr("This account uses a two-step method Litewarden can't do yet (only authenticator apps for now). Use the web vault, or add an authenticator app to the account.");
+        } else
+          setLoginErr(
+            t("This account uses a two-step method Litewarden can't do yet (only authenticator apps for now). Use the web vault, or add an authenticator app to the account."),
+          );
       } else if (e.name === 'WrongTwoFactorCode') {
         setLoginErr(e.message);
         setCode('');
         setStep('twofa');
       } else if (e.name === 'WrongPassword') {
-        setLoginErr('The email or master password is wrong. Check Caps Lock and try again.');
+        setLoginErr(t('The email or master password is wrong. Check Caps Lock and try again.'));
         setStep('login');
       } else {
         setLoginErr(e.message);
@@ -110,14 +117,14 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
   }
 
   useEffect(() => {
-    if (progress?.phase === 'done') setFinal(`${progress.done.toLocaleString()} items ready. Nothing left your browser unencrypted.`);
+    if (progress?.phase === 'done') setFinal(t('{count} items ready. Nothing left your browser unencrypted.', { count: progress.done.toLocaleString() }));
   }, [progress]);
 
   const top = (
     <>
       <div class="fr-top">
         <Keep />
-        Litewarden{stepNo < 4 && !again && <span class="step">Step {stepNo} of 3</span>}
+        Litewarden{stepNo < 4 && !again && <span class="step">{t('Step {step} of 3', { step: stepNo })}</span>}
       </div>
       {stepNo < 4 && !again && (
         <div class="bar3">
@@ -133,10 +140,10 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
     return (
       <div class="fr">
         {top}
-        <h2>Bitwarden cloud</h2>
-        <p class="lead">Litewarden is built for self-hosted Vaultwarden. It also works with Bitwarden's cloud, but that's tested less.</p>
+        <h2>{t('Bitwarden cloud')}</h2>
+        <p class="lead">{t("Litewarden is built for self-hosted Vaultwarden. It also works with Bitwarden's cloud, but that's tested less.")}</p>
         <div class="field">
-          <span class="l">Region</span>
+          <span class="l">{t('Region')}</span>
           <div class="seg full">
             {(['US', 'EU'] as const).map((r) => (
               <button aria-pressed={region === r} onClick={() => setRegion(r)}>
@@ -147,7 +154,7 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
         </div>
         <div class="note">
           <Info />
-          <div>Pick the region your account was created in. If you sign in at vault.bitwarden.eu, choose EU.</div>
+          <div>{t('Pick the region your account was created in. If you sign in at vault.bitwarden.eu, choose EU.')}</div>
         </div>
         <div class="grow" />
         <button
@@ -159,10 +166,10 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
             setStep('login');
           }}
         >
-          Continue
+          {t('Continue')}
         </button>
         <button class="btn ghost wide" onClick={() => setStep('url')}>
-          Use a self-hosted server
+          {t('Use a self-hosted server')}
         </button>
       </div>
     );
@@ -171,10 +178,10 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
     return (
       <form class="fr" onSubmit={(e) => (e.preventDefault(), found ? setStep('login') : void check())}>
         {top}
-        <h2>Where is your vault?</h2>
-        <p class="lead">Enter your Vaultwarden server. Litewarden only ever talks to this server.</p>
+        <h2>{t('Where is your vault?')}</h2>
+        <p class="lead">{t('Enter your Vaultwarden server. Litewarden only ever talks to this server.')}</p>
         <label class={`field${urlErr ? ' err' : ''}`}>
-          <span class="l">Server address</span>
+          <span class="l">{t('Server address')}</span>
           <span class="inp">
             <input
               id="url"
@@ -193,14 +200,14 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
           <span class="f-msg">
             {urlErr ? <CircleAlert /> : <Info />}
             <span>
-              {urlErr ? urlErr.text : 'The address you open your web vault at.'}
+              {urlErr ? urlErr.text : t('The address you open your web vault at.')}
               {urlErr?.kind === 'old' && (
                 <>
                   {' '}
                   <a class="link" href="https://github.com/dani-garcia/vaultwarden/releases" target="_blank" rel="noopener">
-                    Update Vaultwarden
+                    {t('Update Vaultwarden')}
                   </a>
-                  , then try again.
+                  {t(', then try again.')}
                 </>
               )}
             </span>
@@ -229,17 +236,17 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
         <div class="grow" />
         {found ? (
           <button class="btn wide" type="submit" data-af>
-            Continue
+            {t('Continue')}
           </button>
         ) : (
-          <Busy class="btn wide" type="submit" busy={busy} label="Checking server…">
-            Check server
+          <Busy class="btn wide" type="submit" busy={busy} label={t('Checking server…')}>
+            {t('Check server')}
           </Busy>
         )}
         <button type="button" class="btn ghost wide" onClick={() => setStep('cloud')}>
-          I use Bitwarden cloud
+          {t('I use Bitwarden cloud')}
         </button>
-        <p class="small">No analytics, no telemetry. Free and open source under GPLv3.</p>
+        <p class="small">{t('No analytics, no telemetry. Free and open source under GPLv3.')}</p>
       </form>
     );
 
@@ -247,16 +254,16 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
     return (
       <form class="fr" onSubmit={(e) => (e.preventDefault(), void signIn())}>
         {top}
-        <h2>{again ? 'Sign in again' : 'Sign in'}</h2>
-        <p class="lead">to {host(server)}</p>
+        <h2>{again ? t('Sign in again') : t('Sign in')}</h2>
+        <p class="lead">{t('to {host}', { host: host(server) })}</p>
         <label class="field">
-          <span class="l">Email</span>
+          <span class="l">{t('Email')}</span>
           <span class="inp">
             <input id="em" type="email" autocomplete="username" value={email} readOnly={!!again} data-af={!email || undefined} onInput={(e) => setEmail((e.currentTarget as HTMLInputElement).value)} />
           </span>
         </label>
         <label class={`field${loginErr ? ' err' : ''}`}>
-          <span class="l">Master password</span>
+          <span class="l">{t('Master password')}</span>
           <span class="inp">
             <input
               id="pw"
@@ -266,21 +273,21 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
               data-af={!!email || undefined}
               onInput={(e) => setPw((e.currentTarget as HTMLInputElement).value)}
             />
-            <button type="button" class="ib" aria-label={reveal ? 'Hide password' : 'Show password'} onClick={() => setReveal(!reveal)}>
+            <button type="button" class="ib" aria-label={t(reveal ? 'Hide password' : 'Show password')} onClick={() => setReveal(!reveal)}>
               {reveal ? <EyeOff /> : <Eye />}
             </button>
           </span>
           <span class="f-msg">
             {loginErr ? <CircleAlert /> : <LockKeyhole />}
-            <span>{loginErr ?? 'Your master password is never sent to the server, only a hash of it.'}</span>
+            <span>{loginErr ?? t('Your master password is never sent to the server, only a hash of it.')}</span>
           </span>
         </label>
         <div class="grow" />
-        <Busy class="btn wide" type="submit" busy={busy} label="Signing in…">
-          Sign in
+        <Busy class="btn wide" type="submit" busy={busy} label={t('Signing in…')}>
+          {t('Sign in')}
         </Busy>
         <button type="button" class="btn ghost wide" onClick={() => (again ? onDone() : (setStep('url'), setLoginErr(null)))}>
-          {again ? 'Not now' : 'Change server'}
+          {again ? t('Not now') : t('Change server')}
         </button>
       </form>
     );
@@ -289,10 +296,10 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
     return (
       <form class="fr" onSubmit={(e) => (e.preventDefault(), void signIn({ provider: 0, token: code, remember }))}>
         {top}
-        <h2>Two-step login</h2>
-        <p class="lead">Enter the 6-digit code from your authenticator app for {email.trim()}.</p>
+        <h2>{t('Two-step login')}</h2>
+        <p class="lead">{t('Enter the 6-digit code from your authenticator app for {email}.', { email: email.trim() })}</p>
         <div class={`field${loginErr ? ' err' : ''}`}>
-          <CodeBoxes cls="code6" label="Code" value={code} onChange={setCode} autoFocus onComplete={(c) => void signIn({ provider: 0, token: c, remember })} />
+          <CodeBoxes cls="code6" label={t('Code')} value={code} onChange={setCode} autoFocus onComplete={(c) => void signIn({ provider: 0, token: c, remember })} />
           {loginErr && (
             <span class="f-msg">
               <CircleAlert />
@@ -301,18 +308,18 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
           )}
         </div>
         <label class="chk">
-          Remember this browser for 30 days
+          {t('Remember this browser for 30 days')}
           <span class="sw">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember((e.currentTarget as HTMLInputElement).checked)} />
             <i />
           </span>
         </label>
         <div class="grow" />
-        <Busy class="btn wide" type="submit" busy={busy} label="Verifying…" disabled={code.length < 6}>
-          Verify
+        <Busy class="btn wide" type="submit" busy={busy} label={t('Verifying…')} disabled={code.length < 6}>
+          {t('Verify')}
         </Busy>
         <button type="button" class="btn ghost wide" onClick={() => (setStep('login'), setLoginErr(null))}>
-          Back
+          {t('Back')}
         </button>
       </form>
     );
@@ -328,12 +335,12 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
         <span class="big">
           <Check />
         </span>
-        <h2>You're in</h2>
+        <h2>{t("You're in")}</h2>
         <p class="lead" id="syncmsg">
           {final ??
             (progress?.phase === 'decrypt'
-              ? `Decrypting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} items`
-              : 'Downloading your vault…')}
+              ? t('Decrypting {done} of {total} items', { done: progress.done.toLocaleString(), total: progress.total.toLocaleString() })
+              : t('Downloading your vault…'))}
         </p>
         <div class="prog">
           <i style={{ width: `${final ? 100 : pct}%` }} />
@@ -341,9 +348,9 @@ export function FirstRun({ onDone, again }: { onDone: () => void; again?: { serv
         {loginErr && <p class="lead" style={{ color: 'var(--low)' }}>{loginErr}</p>}
       </div>
       <button class="btn wide" id="open" disabled={!ready} onClick={onDone} data-af={ready || undefined}>
-        Open Litewarden
+        {t('Open Litewarden')}
       </button>
-      <p class="small">Tip: press Ctrl Shift L on any page to open Litewarden with search ready.</p>
+      <p class="small">{t('Tip: press Ctrl Shift L on any page to open Litewarden with search ready.')}</p>
     </div>
   );
 }

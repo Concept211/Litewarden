@@ -9,6 +9,7 @@ import { getSettings } from '../../shared/store';
 import { copySecret } from './clipboard';
 import { fill } from './fill';
 import { fullItem } from './session';
+import { t } from '../../shared/i18n';
 
 const WAIT_MS = 30_000;
 const EVERY_MS = 700;
@@ -22,7 +23,7 @@ const MAX_FILLS = 3;
 export async function launch(id: string, from?: number): Promise<{ host: string }> {
   const item = await fullItem(id);
   const url = item.login && launchUrl(item.login.uris);
-  if (!url) throw new Error('This login has no web address to open.');
+  if (!url) throw new Error(t('This login has no web address to open.'));
   const opener = from != null ? await chrome.tabs.get(from).catch(() => null) : null;
   const tab = await chrome.tabs.create({ url: url.href, ...(opener?.id != null ? { windowId: opener.windowId, index: opener.index + 1, openerTabId: opener.id } : {}) });
   if (tab.id != null) void fillWhenReady(tab.id, id);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // "Teach this site" (variant B, side panel): the user points at the username, password and optional 2FA field;
 // the content script records the clicks and this panel shows the steps. Esc cancels at any point.
+import { t, setLang } from '../../shared/i18n';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import '@fontsource/hanken-grotesk/latin-500.css';
@@ -29,7 +30,12 @@ function Teach() {
   useEffect(() => {
     void getSettings().then((s) => applyFrameTheme(s.theme));
     send('teachData', { token })
-      .then((d) => (d.server && void initIcons(d.server), setSite(d.site), setSt(d.state)))
+      .then((d) => {
+        if (d.server) void initIcons(d.server);
+        setLang(d.lang);
+        setSite(d.site);
+        setSt(d.state);
+      })
       .catch((e: RemoteError) => setErr(e.message));
     const on = (m: { event?: string; token?: string; state?: TeachState }) => {
       if (m?.event === 'teach-state' && m.token === token && m.state) setSt(m.state);
@@ -46,7 +52,7 @@ function Teach() {
   };
   const n = st.step;
   const close = (
-    <button class="ib x" aria-label="Cancel" title="Cancel (Esc)" onClick={(e) => act('cancel', e)}>
+    <button class="ib x" aria-label={t("Cancel")} title={t("Cancel (Esc)")} onClick={(e) => act('cancel', e)}>
       <X />
     </button>
   );
@@ -59,18 +65,16 @@ function Teach() {
             <Check />
           </span>
           <div class="t">
-            <b>Rule saved</b>
+            <b>{t("Rule saved")}</b>
             <span>
-              <Site host={site} />: username {st.username ?? 'none'}, password {st.password ?? 'none'}
-              {st.totp ? `, 2FA ${st.totp}` : ''}
+              <Site host={site} />{t(": username")} {st.username ?? t('none')}{t(", password")} {st.password ?? t('none')}
+              {st.totp ? t(', 2FA {sel}', { sel: st.totp }) : ''}
             </span>
           </div>
           <button class="btn ghost" onClick={(e) => act('undo', e)}>
-            Undo
-          </button>
+            {t("Undo")}</button>
           <button class="btn" onClick={(e) => act('done', e)}>
-            Done
-          </button>
+            {t("Done")}</button>
         </div>
       );
     return (
@@ -80,25 +84,23 @@ function Teach() {
             <Check />
           </span>
           <b>
-            Saved for <Site host={site} />
+            {t("Saved for")}<Site host={site} />
           </b>
         </div>
         <div class="map">
-          <span>Username</span>
-          <span class="mono">{st.username ?? 'none'}</span>
-          <span>Password</span>
-          <span class="mono">{st.password ?? 'none'}</span>
-          <span>2FA code</span>
-          <span class={st.totp ? 'mono' : 'muted'}>{st.totp ?? 'none'}</span>
+          <span>{t("Username")}</span>
+          <span class="mono">{st.username ?? t('none')}</span>
+          <span>{t("Password")}</span>
+          <span class="mono">{st.password ?? t('none')}</span>
+          <span>{t("2FA code")}</span>
+          <span class={st.totp ? 'mono' : 'muted'}>{st.totp ?? t('none')}</span>
         </div>
-        <p>Litewarden fills these fields on this site from now on. If the site changes, remove the rule in Settings, Autofill, Site rules.</p>
+        <p>{t("Litewarden fills these fields on this site from now on. If the site changes, remove the rule in Settings, Autofill, Site rules.")}</p>
         <div class="acts">
           <button class="btn ghost" onClick={(e) => act('undo', e)}>
-            Undo
-          </button>
+            {t("Undo")}</button>
           <button class="btn" onClick={(e) => act('done', e)}>
-            Done
-          </button>
+            {t("Done")}</button>
         </div>
       </div>
     );
@@ -114,50 +116,47 @@ function Teach() {
           ))}
         </div>
         <div class="t">
-          <b>{ASK[n]}</b>
-          <span>Step {n} of 3 · Esc cancels</span>
+          <b>{t(ASK[n] ?? '')}</b>
+          <span>{t("Step")} {n}  {t("of 3 · Esc cancels")}</span>
         </div>
         {n > 1 && (
           <button class="btn sec" onClick={(e) => act('back', e)}>
-            Back
-          </button>
+            {t("Back")}</button>
         )}
         {n === 3 && (
           <button class="btn" onClick={(e) => act('save', e)}>
-            Skip and save
-          </button>
+            {t("Skip and save")}</button>
         )}
         {close}
       </div>
     );
 
-  const role = (k: number, t: string, val: string | null, opt = false) => {
+  const role = (k: number, txt: string, val: string | null, opt = false) => {
     const done = k < n && (k < 3 || !!val);
     return (
       <div class={`role${k === n ? ' cur' : done ? ' ok' : ''}`}>
         <span class="n">{done ? <Check /> : k}</span>
         <div>
           <b>
-            {t}
-            {opt && <span> (optional)</span>}
+            {t(txt)}
+            {opt && <span>  {t("(optional)")}</span>}
           </b>
-          <span class={val ? 'mono' : ''}>{val ?? (k === n ? 'Click it on the page' : k < n ? 'Skipped' : 'Waiting')}</span>
+          <span class={val ? 'mono' : ''}>{val ?? (k === n ? t('Click it on the page') : k < n ? t('Skipped') : t('Waiting'))}</span>
         </div>
       </div>
     );
   };
   return (
-    <div ref={root} class="panel" role="dialog" aria-label="Teach this site">
+    <div ref={root} class="panel" role="dialog" aria-label={t("Teach this site")}>
       <div class="p-head">
         <Keep />
-        <b>Teach this site</b>
+        <b>{t("Teach this site")}</b>
         {close}
       </div>
-      {blocked && <div class="blocked">Part of this panel is hidden by the page, so clicks are ignored.</div>}
+      {blocked && <div class="blocked">{t("Part of this panel is hidden by the page, so clicks are ignored.")}</div>}
       <div class="p-body">
         <p class="muted" style={{ margin: '0 2px', fontSize: '12px', lineHeight: 1.45 }}>
-          Point at {site ? <><Site host={site} />'s</> : 'the'} login fields once and Litewarden remembers them on this device.
-        </p>
+          {t("Point at")}{site ? <><Site host={site} />'s</> : t('the')} {t("login fields once and Litewarden remembers them on this device.")}</p>
         {role(1, 'Username or email', st.username)}
         {role(2, 'Password', st.password)}
         {role(3, '2FA code', st.totp, true)}
@@ -166,12 +165,10 @@ function Teach() {
       <div class="p-acts">
         {n > 1 && (
           <button class="btn sec" onClick={(e) => act('back', e)}>
-            Back
-          </button>
+            {t("Back")}</button>
         )}
         <button class="btn" disabled={n < 3} onClick={(e) => act('save', e)}>
-          Save rule
-        </button>
+          {t("Save rule")}</button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Main popup (Slip): this site's logins as cards on top, recents below, search over everything.
 // Enter fills the selected login, a click fills, the stubs copy. Edit is a separate control.
+import { t } from '../../shared/i18n';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { AppWindow, CloudOff, Copy, CreditCard, Folder as FolderIcon, Hash, IdCard, ShieldAlert, Keyboard, KeyRound, Lock, NotebookText, Pencil, Plus, RefreshCw, ScanLine, Search, Send, Settings, SquareArrowOutUpRight, StickyNote, Timer, User, Wallet, X } from 'lucide-preact';
@@ -14,7 +15,7 @@ import { RemoteError, send, type FillResult, type Folder, type TotpData } from '
 import { clipHash } from '../../shared/cliphash';
 import { kdfSignature } from '../../core/kdf';
 import { local, mem, type IndexItem } from '../../shared/store';
-import { Keep, Site, Tile, Toast, ago, useToast } from '../../ui/bits';
+import { Keep, Site, Tile, Toast, ago, agoShort, useToast } from '../../ui/bits';
 import { HelpRows } from '../../ui/help';
 import { VList } from '../../ui/vlist';
 import { targetTab, type Boot, type Tab } from './boot';
@@ -89,7 +90,7 @@ function Rail({ chips, pick, onPick }: { chips: Chip[]; pick: string; onPick: (k
       ref={ref}
       class={`rail${edge.l ? ' more-l' : ''}${edge.r ? ' more-r' : ''}`}
       role="tablist"
-      aria-label="Folders"
+      aria-label={t("Folders")}
       onScroll={measure}
       onWheel={(e) => {
         if (!ref.current || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -290,10 +291,10 @@ export function Main({
   }, [folders]);
   const inFolder = (it: IndexItem) => pick === 'all' || (pick === 'none' ? !it.folderId : it.folderId === pick);
   const inPick = (it: IndexItem) => inFolder(it) && (!kind || kindOf(it) === kind);
-  const pickName = pick === 'all' ? null : pick === 'none' ? 'No folder' : (folderName.get(pick) ?? 'Folder');
+  const pickName = pick === 'all' ? null : pick === 'none' ? t('No folder') : (folderName.get(pick) ?? t('Folder'));
   const kindMeta = TYPES.find((x) => x.t === kind) ?? null;
   /** What the list shows, in words: "Cards in Work", "Work", "Cards", or null for everything. */
-  const viewName = kindMeta ? (pickName ? `${kindMeta.many} in ${pickName}` : kindMeta.many) : pickName;
+  const viewName = kindMeta ? (pickName ? t('{type} in {folder}', { type: t(kindMeta.many), folder: pickName }) : t(kindMeta.many)) : pickName;
   // How many of each type the picked folder holds; a type with none is dimmed (not hidden, so nothing shifts).
   const typeCounts = useMemo(() => {
     const m = new Map<number, number>();
@@ -302,9 +303,9 @@ export function Main({
   }, [index, pick]);
   const chips: Chip[] = folders?.length
     ? [
-        { key: 'all', label: 'All', n: count },
+        { key: 'all', label: t('All'), n: count },
         ...folders.map((f) => ({ key: f.id, label: f.name, n: folderCounts.get(f.id) ?? 0 })),
-        ...(folderCounts.get('none') || pick === 'none' ? [{ key: 'none', label: 'No folder', n: folderCounts.get('none') ?? 0 }] : []),
+        ...(folderCounts.get('none') || pick === 'none' ? [{ key: 'none', label: t('No folder'), n: folderCounts.get('none') ?? 0 }] : []),
       ]
     : [];
 
@@ -368,18 +369,18 @@ export function Main({
       let value: string | null;
       if (field === 'totp') {
         const secret = secrets.current[item.id] ?? (await send('getSecret', { id: item.id, field: 'totp' })).value;
-        if (!secret) return show('This login has no 2FA code.');
+        if (!secret) return show(t('This login has no 2FA code.'));
         secrets.current[item.id] = secret;
         value = await totp(secret);
       } else value = (await send('getSecret', { id: item.id, field })).value;
       const what = { username: 'username', password: 'password', totp: '2FA code', number: 'number', code: 'security code' }[field];
-      if (!value) return show(`This ${item.type === 3 ? 'card' : 'login'} has no ${what}.`);
+      if (!value) return show(t('This {item} has no {what}.', { item: t(item.type === 3 ? 'card' : 'login'), what: t(what) }));
       await navigator.clipboard.writeText(value);
       flash(`${item.id}:${field}`);
-      if (field === 'username') return show('Username copied');
+      if (field === 'username') return show(t('Username copied'));
       await send('clipboardCopied', { hash: await clipHash(value) });
       const s = b.settings.clipboardSeconds;
-      show(field === 'totp' ? `Code ${value.slice(0, 3)} ${value.slice(3)} copied` : `${what[0]!.toUpperCase()}${what.slice(1)} copied`, s);
+      show(field === 'totp' ? t('Code {code} copied', { code: `${value.slice(0, 3)} ${value.slice(3)}` }) : t('{what} copied', { what: t(`${what[0]!.toUpperCase()}${what.slice(1)}`) }), s);
     } catch (e) {
       // Asks for the master password: the item's page has the box for it.
       if ((e as RemoteError).name === 'RepromptNeeded') return open(item);
@@ -389,15 +390,15 @@ export function Main({
 
   /** A wallet's public address, straight from the list (it isn't a secret, so the clipboard isn't cleared). */
   async function copyAddress(item: IndexItem) {
-    if (!item.wallet?.address) return show('This wallet has no address saved.');
+    if (!item.wallet?.address) return show(t('This wallet has no address saved.'));
     await navigator.clipboard.writeText(item.wallet.address);
     flash(`${item.id}:address`);
-    show('Address copied');
+    show(t('Address copied'));
   }
 
   async function fill(item: IndexItem, opts: { force?: boolean; allowFrame?: boolean } = {}) {
     if (item.type !== 1) return open(item);
-    if (!tab) return show('No page to fill. Open the site first.');
+    if (!tab) return show(t('No page to fill. Open the site first.'));
     let r: FillResult;
     try {
       r = await send('fill', { tabId: tab.id, id: item.id, ...opts });
@@ -407,7 +408,7 @@ export function Main({
     if (r.outcome === 'confirm-site') return setConfirm({ item, kind: 'site' });
     if (r.outcome === 'confirm-frame') return setConfirm({ item, kind: 'frame', origin: r.frameOrigin! });
     setConfirm(null);
-    if (r.outcome === 'blocked-page') return show("Litewarden can't fill on this page. Browser pages and the Chrome Web Store are off limits.");
+    if (r.outcome === 'blocked-page') return show(t("Litewarden can't fill on this page. Browser pages and the Chrome Web Store are off limits."));
     if (r.outcome === 'no-fields') return setConfirm({ item, kind: 'nofields' });
     if (r.outcome === 'reprompt') return open(item);
     let copied = false;
@@ -424,17 +425,20 @@ export function Main({
         // filling worked; the code copy is a bonus
       }
     }
-    if (b.popout) return show(`Filled ${item.username ?? item.name}${copied ? '. 2FA code copied' : ''}`, copied ? b.settings.clipboardSeconds : 0);
+    if (b.popout) {
+      const who = item.username ?? item.name;
+      return show(copied ? t('Filled {who}. 2FA code copied', { who }) : t('Filled {who}', { who }), copied ? b.settings.clipboardSeconds : 0);
+    }
     window.close();
   }
 
   /** Open the login's site in a new tab; the background fills it when the form shows up. */
   async function launch(item: IndexItem) {
     setConfirm(null);
-    if (item.type !== 1 || !launchUrl(item.uris)) return show('This login has no web address to open.');
+    if (item.type !== 1 || !launchUrl(item.uris)) return show(t('This login has no web address to open.'));
     try {
       const r = await send('launch', { id: item.id, tabId: tab?.id });
-      if (b.popout) return show(`Opening ${r.host}`);
+      if (b.popout) return show(t('Opening {host}', { host: r.host }));
       window.close();
     } catch (e) {
       if ((e as RemoteError).name === 'RepromptNeeded') return open(item);
@@ -453,10 +457,10 @@ export function Main({
     try {
       const r = await send('totpAct', { token: tfa.token, act: 'add', itemId });
       if (r.error) return show(r.error);
-      const t = r.targets.find((x) => x.id === r.itemId);
-      const who = t ? t.username || t.name : 'the new login';
+      const t2 = r.targets.find((x) => x.id === r.itemId);
+      const who = t2 ? t2.username || t2.name : t('the new login');
       setTfa(null);
-      show(r.filled ? `2FA added to ${who}. The code is typed into the page.` : `2FA added to ${who}. Type ${r.code ?? 'the code'} into the page.`);
+      show(r.filled ? t('2FA added to {who}. The code is typed into the page.', { who }) : t('2FA added to {who}. Type {code} into the page.', { who, code: r.code ?? t('the code') }));
     } catch (e) {
       show((e as RemoteError).message);
     }
@@ -476,10 +480,10 @@ export function Main({
     try {
       const r = await send('sync');
       setSync({ at: Date.now(), err: null, errName: null, busy: false });
-      show(`Vault synced. ${r.count.toLocaleString()} items, ${r.changed ? `${r.changed} changed` : 'nothing changed'}`);
+      show(t('Vault synced. {count} items, {what}', { count: r.count.toLocaleString(), what: r.changed ? t('{n} changed', { n: r.changed }) : t('nothing changed') }));
     } catch (e) {
       setSync((s) => ({ ...s, err: (e as Error).message, errName: (e as RemoteError).name, busy: false }));
-      show("Sync didn't work. Your vault on this device is unchanged.");
+      show(t("Sync didn't work. Your vault on this device is unchanged."));
     }
   }
 
@@ -496,8 +500,8 @@ export function Main({
     setConfirm(null);
     if (!tab) return;
     const r = await send('startTeach', { tabId: tab.id }).catch(() => ({ ok: false }));
-    if (!r.ok) return show("Litewarden can't reach this page. Reload it and try again.");
-    if (b.popout) return show('Click the login fields on the page.');
+    if (!r.ok) return show(t("Litewarden can't reach this page. Reload it and try again."));
+    if (b.popout) return show(t('Click the login fields on the page.'));
     window.close();
   }
   function confirmOk(c: { item: IndexItem; kind: 'site' | 'frame' | 'nofields' }) {
@@ -621,11 +625,11 @@ export function Main({
           <div class="nm">{item.name}</div>
           <div class="un">{item.username}</div>
         </div>
-        <span class="go">↵ Fill</span>
+        <span class="go">{t("↵ Fill")}</span>
         <button
           class="ib"
-          title="Open and edit (Alt E)"
-          aria-label={`Open ${item.name}`}
+          title={t("Open and edit (Alt E)")}
+          aria-label={t('Open {name}', { name: item.name })}
           onClick={(e) => {
             e.stopPropagation();
             open(item);
@@ -636,23 +640,22 @@ export function Main({
       </div>
       <div class="stubs" onClick={(e) => e.stopPropagation()}>
         <button class={`stub${done === `${item.id}:username` ? ' done' : ''}`} onClick={() => copy(item, 'username')}>
-          <span>User</span>
+          <span>{t("User")}</span>
         </button>
         <button class={`stub${done === `${item.id}:password` ? ' done' : ''}`} onClick={() => copy(item, 'password')}>
-          <span>Password</span>
+          <span>{t("Password")}</span>
         </button>
         {item.hasTotp ? (
-          <button class={`stub${done === `${item.id}:totp` ? ' done' : ''}`} title="Copy 2FA code" onClick={() => copy(item, 'totp')}>
+          <button class={`stub${done === `${item.id}:totp` ? ' done' : ''}`} title={t("Copy 2FA code")} onClick={() => copy(item, 'totp')}>
             <span class="code">{codes[item.id] ? `${codes[item.id]!.slice(0, 3)} ${codes[item.id]!.slice(3)}` : '··· ···'}</span>
             <span class={`ring${secs <= 5 ? ' low' : ''}`} style={{ '--t': secs / 30 }} />
           </button>
         ) : tfa?.kind === 'add' && tfa.targets.some((t) => t.id === item.id) ? (
-          <button class="stub add" title="Add the 2FA key from this page" onClick={() => void addTotp(item.id)}>
+          <button class="stub add" title={t("Add the 2FA key from this page")} onClick={() => void addTotp(item.id)}>
             <Plus />
-            Add 2FA
-          </button>
+            {t("Add 2FA")}</button>
         ) : (
-          <span class="stub none">No 2FA</span>
+          <span class="stub none">{t("No 2FA")}</span>
         )}
       </div>
     </div>
@@ -665,7 +668,7 @@ export function Main({
     const isCard = item.type === 3;
     const wallet = item.wallet;
     const old = isCard && item.exp ? expiredMMYY(item.exp) : false;
-    const sub = login ? [item.username, item.hosts[0]].filter(Boolean) : [item.subtitle ?? (isCard ? 'Card' : item.type === 2 ? 'Note' : 'Identity')];
+    const sub = login ? [item.username, item.hosts[0]].filter(Boolean) : [item.subtitle ?? (isCard ? t('Card') : item.type === 2 ? t('Note') : t('Identity'))];
     const r = hit?.ranges;
     const notesOnly = !!(r && r.notes.length && !r.name.length && !r.username.length && !r.url.size && notes?.[item.id]);
     const snip = notesOnly ? notesSnippet(notes![item.id]!, r!.notes) : null;
@@ -694,7 +697,7 @@ export function Main({
             ) : (
               <>
                 {sub[0]}
-                {isCard && item.exp && (old ? <span class="bad"> · expired {item.exp}</span> : ` · ${item.exp}`)}
+                {isCard && item.exp && (old ? <span class="bad">  {t("· expired")} {item.exp}</span> : ` · ${item.exp}`)}
                 {fd && ' · '}
                 {fd}
               </>
@@ -710,18 +713,18 @@ export function Main({
         {login && (
           <span style={{ display: 'contents' }} onClick={(ev) => ev.stopPropagation()}>
             {go && (
-              <button class="ib launch" title={`Open ${go} and fill (Alt O)`} aria-label={`Open ${go} and fill`} onClick={() => void launch(item)}>
+              <button class="ib launch" title={t('Open {host} and fill (Alt O)', { host: go })} aria-label={t('Open {host} and fill', { host: go })} onClick={() => void launch(item)}>
                 <SquareArrowOutUpRight />
               </button>
             )}
-            <button class={`ib${done === `${item.id}:username` ? ' done' : ''}`} title="Copy username" aria-label="Copy username" onClick={() => copy(item, 'username')}>
+            <button class={`ib${done === `${item.id}:username` ? ' done' : ''}`} title={t("Copy username")} aria-label={t("Copy username")} onClick={() => copy(item, 'username')}>
               <User />
             </button>
-            <button class={`ib${done === `${item.id}:password` ? ' done' : ''}`} title="Copy password" aria-label="Copy password" onClick={() => copy(item, 'password')}>
+            <button class={`ib${done === `${item.id}:password` ? ' done' : ''}`} title={t("Copy password")} aria-label={t("Copy password")} onClick={() => copy(item, 'password')}>
               <KeyRound />
             </button>
             {item.hasTotp && (
-              <button class={`ib${done === `${item.id}:totp` ? ' done' : ''}`} title="Copy 2FA code" aria-label="Copy 2FA code" onClick={() => copy(item, 'totp')}>
+              <button class={`ib${done === `${item.id}:totp` ? ' done' : ''}`} title={t("Copy 2FA code")} aria-label={t("Copy 2FA code")} onClick={() => copy(item, 'totp')}>
                 <Timer />
               </button>
             )}
@@ -729,25 +732,25 @@ export function Main({
         )}
         {wallet && (
           <span style={{ display: 'contents' }} onClick={(ev) => ev.stopPropagation()}>
-            <button class={`ib${done === `${item.id}:address` ? ' done' : ''}`} title="Copy address" aria-label="Copy address" onClick={() => void copyAddress(item)}>
+            <button class={`ib${done === `${item.id}:address` ? ' done' : ''}`} title={t("Copy address")} aria-label={t("Copy address")} onClick={() => void copyAddress(item)}>
               <Copy />
             </button>
           </span>
         )}
         {isCard && (
           <span style={{ display: 'contents' }} onClick={(ev) => ev.stopPropagation()}>
-            <button class={`ib${done === `${item.id}:number` ? ' done' : ''}`} title="Copy card number" aria-label="Copy card number" onClick={() => copy(item, 'number')}>
+            <button class={`ib${done === `${item.id}:number` ? ' done' : ''}`} title={t("Copy card number")} aria-label={t("Copy card number")} onClick={() => copy(item, 'number')}>
               <Hash />
             </button>
-            <button class={`ib${done === `${item.id}:code` ? ' done' : ''}`} title="Copy security code" aria-label="Copy security code" onClick={() => copy(item, 'code')}>
+            <button class={`ib${done === `${item.id}:code` ? ' done' : ''}`} title={t("Copy security code")} aria-label={t("Copy security code")} onClick={() => copy(item, 'code')}>
               <KeyRound />
             </button>
           </span>
         )}
         <button
           class="ib"
-          title="Open and edit (Alt E)"
-          aria-label={`Open ${item.name}`}
+          title={t("Open and edit (Alt E)")}
+          aria-label={t('Open {name}', { name: item.name })}
           onClick={(ev) => {
             ev.stopPropagation();
             open(item);
@@ -768,16 +771,16 @@ export function Main({
 
   // The type buttons on the list's header line (mockup filters A): never scroll, add no height.
   const typeButtons = (
-    <span class="types" role="group" aria-label="Show one type">
-      {TYPES.map(({ t, many, Icon }, k) => {
-        const n = typeCounts.get(t) ?? 0;
+    <span class="types" role="group" aria-label={t("Show one type")}>
+      {TYPES.map(({ t: ty, many, Icon }, k) => {
+        const n = typeCounts.get(ty) ?? 0;
         return (
           <button
-            class={`ib${kind === t ? ' on' : ''}${!n && kind !== t ? ' dim' : ''}`}
-            aria-pressed={kind === t}
-            title={`${kind === t ? 'Showing' : 'Show only'} ${many.toLowerCase()}${pickName ? ` in ${pickName}` : ''} (${n}) · Alt ${k + 1}`}
-            aria-label={many}
-            onClick={() => (setKind(t), inputRef.current?.focus())}
+            class={`ib${kind === ty ? ' on' : ''}${!n && kind !== ty ? ' dim' : ''}`}
+            aria-pressed={kind === ty}
+            title={t(kind === ty ? 'Showing {type}{where} ({n}) · Alt {key}' : 'Show only {type}{where} ({n}) · Alt {key}', { type: t(many), where: pickName ? t(' in {folder}', { folder: pickName }) : '', n, key: k + 1 })}
+            aria-label={t(many)}
+            onClick={() => (setKind(ty), inputRef.current?.focus())}
           >
             <Icon />
           </button>
@@ -792,12 +795,12 @@ export function Main({
   if (!count && !query.trim()) {
     body = (
       <div class="empty">
-        <h3>Your vault is empty</h3>
-        <p>Logins you save on {server} show up here, with the ones for the current site on top.</p>
+        <h3>{t("Your vault is empty")}</h3>
+        <p>{t("Logins you save on")} {server}  {t("show up here, with the ones for the current site on top.")}</p>
         <div class="nm-acts">
           <button class="btn" onClick={() => onNew({ host: site, origin })}>
             <Plus />
-            {site ? `Save a login for ${site}` : 'Add a login'}
+            {site ? t('Save a login for {site}', { site }) : t('Add a login')}
           </button>
         </div>
       </div>
@@ -807,33 +810,33 @@ export function Main({
       <>
         <div class="sec typed">
           <span>
-            {hits.length.toLocaleString()} {kindMeta ? (hits.length === 1 ? kindMeta.one : kindMeta.many.toLowerCase()) : hits.length === 1 ? 'match' : 'matches'} <span class="q">for “{query.trim()}”{pickName ? ` in ${pickName}` : ''}</span>
+            {hits.length.toLocaleString()} {kindMeta ? (hits.length === 1 ? t(kindMeta.one) : t(kindMeta.many)) : hits.length === 1 ? t('match') : t('matches')} <span class="q">{t("for “")}{query.trim()}”{pickName ? t(' in {folder}', { folder: pickName }) : ''}</span>
           </span>
-          <span>{hits.length > 60 ? 'top 60' : ''}</span>
+          <span>{hits.length > 60 ? t('top 60') : ''}</span>
           {typeButtons}
         </div>
         <div class="list">{flat.map((e, i) => row(e, i))}</div>
       </>
     ) : (
       <div class="empty nomatch">
-        <h3>No match for “{query.trim()}”</h3>
+        <h3>{t("No match for “")}{query.trim()}”</h3>
         <p>
-          Searched names, usernames, sites{notes ? ', notes' : ''} and folders in {pickName ? `${pickName} (${allItems.length.toLocaleString()} items)` : `${count.toLocaleString()} items`}. Check the spelling.
+          {t('Searched names, usernames, sites{notes} and folders in {where}. Check the spelling.', {
+            notes: notes ? t(', notes') : '',
+            where: pickName ? `${pickName} (${t('{n} items', { n: allItems.length.toLocaleString() })})` : t('{n} items', { n: count.toLocaleString() }),
+          })}
         </p>
         <div class="nm-acts">
           {pickName && (
             <button class="btn" onClick={() => (setPick('all'), inputRef.current?.focus())}>
-              Search all folders
-            </button>
+              {t("Search all folders")}</button>
           )}
           {kindMeta && (
             <button class="btn" onClick={() => (setKind(kind), inputRef.current?.focus())}>
-              Search every type
-            </button>
+              {t("Search every type")}</button>
           )}
           <button class="btn sec" onClick={() => (setQuery(''), inputRef.current?.focus())}>
-            Clear search
-          </button>
+            {t("Clear search")}</button>
         </div>
       </div>
     );
@@ -846,16 +849,15 @@ export function Main({
               <span>
                 <Site host={site} />
               </span>
-              <span>{matches == null ? '' : `${siteItems.length} ${siteItems.length === 1 ? 'login' : 'logins'}`}</span>
+              <span>{matches == null ? '' : t('{n} {type}', { n: siteItems.length, type: t(siteItems.length === 1 ? 'login' : 'logins') })}</span>
             </div>
             {matches != null && !siteItems.length && (
               <div class="empty">
-                <h3>Nothing saved for this site</h3>
-                <p>Save one now with your default username and a new password, or search the vault and fill from there.</p>
+                <h3>{t("Nothing saved for this site")}</h3>
+                <p>{t("Save one now with your default username and a new password, or search the vault and fill from there.")}</p>
                 <button class="btn" onClick={() => onNew({ host: site, origin })}>
                   <Plus />
-                  Save a login for this site
-                </button>
+                  {t("Save a login for this site")}</button>
               </div>
             )}
             {siteItems.map((it, i) => card(it, i))}
@@ -864,7 +866,7 @@ export function Main({
         {recentItems.length > 0 && (
           <>
             <div class="sec">
-              <span>Recently used</span>
+              <span>{t("Recently used")}</span>
             </div>
             <div class="list">{recentItems.map((item, k) => row({ item }, siteItems.length + k))}</div>
           </>
@@ -872,25 +874,24 @@ export function Main({
         {index && (viewName || allItems.length > 0) && (
           <>
             <div class="sec typed">
-              <span>{viewName ?? 'All items'}</span>
+              <span>{viewName ?? t('All items')}</span>
               <span>{allItems.length.toLocaleString()}</span>
               {typeButtons}
             </div>
             {!allItems.length && (
               <div class="empty">
-                <h3>{kindMeta ? `No ${kindMeta.many.toLowerCase()}${pickName ? ` in ${pickName}` : ' yet'}` : pick === 'none' ? 'Every item is in a folder' : `${pickName} is empty`}</h3>
+                <h3>{kindMeta ? (pickName ? t('No {type} in {folder}', { type: t(kindMeta.many).toLowerCase(), folder: pickName }) : t('No {type} yet', { type: t(kindMeta.many).toLowerCase() })) : pick === 'none' ? t('Every item is in a folder') : t('{folder} is empty', { folder: pickName ?? '' })}</h3>
                 {kindMeta ? (
                   <div class="nm-acts">
                     <button class="btn" onClick={() => startNew(kindMeta.t)}>
                       <Plus />
-                      New {kindMeta.one}
+                      {t('New {type}', { type: t(kindMeta.one) })}
                     </button>
                     <button class="btn sec" onClick={() => setKind(kind)}>
-                      Show every type
-                    </button>
+                      {t("Show every type")}</button>
                   </div>
                 ) : (
-                  <p>Move items here from the item editor (Folder) or the web vault.</p>
+                  <p>{t("Move items here from the item editor (Folder) or the web vault.")}</p>
                 )}
               </div>
             )}
@@ -920,8 +921,8 @@ export function Main({
           <input
             id="q"
             ref={inputRef}
-            placeholder={viewName ? `Search ${kindMeta ? viewName[0]!.toLowerCase() + viewName.slice(1) : viewName}` : count ? `Search ${count.toLocaleString()} items` : 'Search'}
-            aria-label="Search vault"
+            placeholder={viewName ? t('Search {what}', { what: kindMeta ? viewName[0]!.toLowerCase() + viewName.slice(1) : viewName }) : count ? t('Search {n} items', { n: count.toLocaleString() }) : t('Search')}
+            aria-label={t("Search vault")}
             autocomplete="off"
             spellcheck={false}
             value={query}
@@ -931,30 +932,30 @@ export function Main({
             }}
           />
           {query && (
-            <button class="ib" style={{ width: '24px', height: '24px' }} aria-label="Clear search" onClick={() => (setQuery(''), inputRef.current?.focus())}>
+            <button class="ib" style={{ width: '24px', height: '24px' }} aria-label={t("Clear search")} onClick={() => (setQuery(''), inputRef.current?.focus())}>
               <X />
             </button>
           )}
         </label>
-        <button class="ib" title="Shared links (Alt S)" aria-label="Shared links" onClick={onShares}>
+        <button class="ib" title={t("Shared links (Alt S)")} aria-label={t("Shared links")} onClick={onShares}>
           <Send />
         </button>
-        <button class={`ib${newMenu != null ? ' on' : ''}`} title="New item (Alt N)" aria-label="New item" aria-haspopup="menu" aria-expanded={newMenu != null} onClick={() => setNewMenu(newMenu == null ? 0 : null)}>
+        <button class={`ib${newMenu != null ? ' on' : ''}`} title={t("New item (Alt N)")} aria-label={t("New item")} aria-haspopup="menu" aria-expanded={newMenu != null} onClick={() => setNewMenu(newMenu == null ? 0 : null)}>
           <Plus />
         </button>
         {!b.popout && (
-          <button class="ib" title="Pop out (stays open)" aria-label="Pop out" onClick={popOut}>
+          <button class="ib" title={t("Pop out (stays open)")} aria-label={t("Pop out")} onClick={popOut}>
             <AppWindow />
           </button>
         )}
       </div>
       {newMenu != null && (
         <div class="newmenu-scrim" onClick={() => setNewMenu(null)}>
-          <div class="newmenu" role="menu" aria-label="New item" onClick={(e) => e.stopPropagation()}>
-            {TYPES.map(({ t, menu, key, Icon }, k) => (
-              <button role="menuitem" class={`it${newMenu === k ? ' sel' : ''}`} onMouseEnter={() => setNewMenu(k)} onClick={() => startNew(t)}>
+          <div class="newmenu" role="menu" aria-label={t("New item")} onClick={(e) => e.stopPropagation()}>
+            {TYPES.map(({ t: ty, menu, key, Icon }, k) => (
+              <button role="menuitem" class={`it${newMenu === k ? ' sel' : ''}`} onMouseEnter={() => setNewMenu(k)} onClick={() => startNew(ty)}>
                 <Icon />
-                {menu}
+                {t(menu)}
                 <kbd>{key.toUpperCase()}</kbd>
               </button>
             ))}
@@ -967,20 +968,18 @@ export function Main({
           <div class="warn">
             <CloudOff />
             <div>
-              <b>{sync.errName === 'ServerUnreachable' ? `Can't reach ${server}` : sync.errName === 'SessionEnded' ? 'Your sign-in has ended' : "Sync didn't work"}</b>
+              <b>{sync.errName === 'ServerUnreachable' ? t("Can't reach {server}", { server }) : sync.errName === 'SessionEnded' ? t('Your sign-in has ended') : t("Sync didn't work")}</b>
               <p>
                 {sync.errName === 'ServerUnreachable' || sync.errName === 'SessionEnded' ? '' : `${sync.err} `}
-                Showing what was synced {ago(sync.at).replace('Synced ', '')}.
+                {t('Showing what was synced {when}.', { when: agoShort(sync.at) })}
               </p>
             </div>
             {sync.errName === 'SessionEnded' ? (
               <button class="btn" onClick={onSignIn}>
-                Sign in
-              </button>
+                {t("Sign in")}</button>
             ) : (
               <button class="btn" onClick={doSync}>
-                Retry
-              </button>
+                {t("Retry")}</button>
             )}
           </div>
         )}
@@ -988,8 +987,8 @@ export function Main({
           <div class="warn" id="kdf-warn" role="status">
             <ShieldAlert />
             <div>
-              <b>Weak encryption settings</b>
-              <p>{b.kdfWeak[0]}. Raise them in the web vault under Account security. Your master password stays the same.</p>
+              <b>{t("Weak encryption settings")}</b>
+              <p>{b.kdfWeak[0]}{t(". Raise them in the web vault under Account security. Your master password stays the same.")}</p>
             </div>
             <button
               class="btn"
@@ -998,30 +997,29 @@ export function Main({
                 if (b.account) void local.set({ kdfDismissed: kdfSignature(b.account.kdf) });
               }}
             >
-              Dismiss
-            </button>
+              {t("Dismiss")}</button>
           </div>
         )}
         {b.failures > 0 && (
           <div class="warn">
             <div>
-              <b>{b.failures} items couldn't be decrypted</b>
-              <p>They're unchanged on the server. Open the web vault to check them.</p>
+              <b>{t('{n} items couldn\'t be decrypted', { n: b.failures })}</b>
+              <p>{t("They're unchanged on the server. Open the web vault to check them.")}</p>
             </div>
           </div>
         )}
         {tfa && site && (() => {
-          const t = tfa.targets.find((x) => x.id === tfa.itemId);
-          const who = t ? t.username || t.name : null;
+          const tg = tfa.targets.find((x) => x.id === tfa.itemId);
+          const who = tg ? tg.username || tg.name : null;
           return (
             <div class="note det" id="tfa-note" role="status">
               <ScanLine />
               <div>
-                <b>2FA setup on this page</b>
-                <p>{tfa.kind === 'new' ? `Save its key as a new login for ${site}` : t?.hasTotp ? `${who} already has a 2FA key. Replace it only if you're setting up 2FA again.` : `Add its key to ${who}`}</p>
+                <b>{t("2FA setup on this page")}</b>
+                <p>{tfa.kind === 'new' ? t("Save its key as a new login for {site}", { site: String(site) }) : tg?.hasTotp ? t("{who} already has a 2FA key. Replace it only if you're setting up 2FA again.", { who: who ?? '' }) : t("Add its key to {who}", { who: who ?? '' })}</p>
               </div>
               <button class="btn" onClick={() => void addTotp(tfa.kind === 'new' ? null : tfa.itemId)}>
-                {tfa.kind === 'new' ? 'Save' : t?.hasTotp ? 'Replace' : 'Add'}
+                {tfa.kind === 'new' ? t("Save") : tg?.hasTotp ? t("Replace") : t("Add")}
               </button>
             </div>
           );
@@ -1031,21 +1029,20 @@ export function Main({
       <div class="foot">
         <span class="brand">
           <Keep />
-          Litewarden
-        </span>
+          {t("Litewarden")}</span>
         <span class="st">
-          <button class={`ib${sync.busy ? ' spin' : ''}`} aria-label="Sync now" title="Sync now" onClick={doSync} disabled={sync.busy}>
+          <button class={`ib${sync.busy ? ' spin' : ''}`} aria-label={t("Sync now")} title={t("Sync now")} onClick={doSync} disabled={sync.busy}>
             <RefreshCw />
           </button>
-          <span data-sync-label>{sync.busy ? 'Syncing…' : ago(sync.at)}</span>
+          <span data-sync-label>{sync.busy ? t('Syncing…') : ago(sync.at)}</span>
         </span>
-        <button class="ib" title="Lock" aria-label="Lock" onClick={lockNow}>
+        <button class="ib" title={t("Lock")} aria-label={t("Lock")} onClick={lockNow}>
           <Lock />
         </button>
-        <button class="ib" title="Settings" aria-label="Settings" onClick={onSettings}>
+        <button class="ib" title={t("Settings")} aria-label={t("Settings")} onClick={onSettings}>
           <Settings />
         </button>
-        <button class="ib" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>
+        <button class="ib" title={t("Keyboard shortcuts (?)")} aria-label={t("Keyboard shortcuts")} onClick={() => setHelp(true)}>
           <Keyboard />
         </button>
       </div>
@@ -1055,41 +1052,35 @@ export function Main({
           <p>
             {confirm.kind === 'nofields' ? (
               <>
-                No login form found on this page. Point at the fields once and Litewarden fills them from then on.
-              </>
+                {t("No login form found on this page. Point at the fields once and Litewarden fills them from then on.")}</>
             ) : confirm.kind === 'site' && confirmGo ? (
               <>
-                This is a <b><Site host={confirm.item.hosts[0]} /></b> login and you're on <b><Site host={site} /></b>.
+                {t("This is a")}<b><Site host={confirm.item.hosts[0]} /></b>  {t("login and you're on")} <b><Site host={site} /></b>.
               </>
             ) : confirm.kind === 'site' ? (
               <>
-                Fill a <b>{confirm.item.hosts[0] ? <Site host={confirm.item.hosts[0]} /> : 'non-web'}</b> login on <b><Site host={site} /></b>? The sites don't match.
-              </>
+                {t("Fill a")}<b>{confirm.item.hosts[0] ? <Site host={confirm.item.hosts[0]} /> : t('non-web')}</b>  {t("login on")} <b><Site host={site} /></b>{t("? The sites don't match.")}</>
             ) : (
               <>
-                The login form on this page comes from <b><Site host={confirm.origin?.replace(/^https?:\/\//, '')} /></b>, not <b><Site host={site} /></b>. Fill it anyway?
-              </>
+                {t("The login form on this page comes from")}<b><Site host={confirm.origin?.replace(/^https?:\/\//, '')} /></b>{t(", not")} <b><Site host={site} /></b>{t(". Fill it anyway?")}</>
             )}
           </p>
           {confirm.kind === 'site' && confirmGo ? (
             <div class="c-actions stack">
-              <button class="c-ok c-go" title={`Open ${confirmGo} in a new tab and fill it`} onClick={() => void launch(confirm.item)}>
-                Open {confirmGo}
+              <button class="c-ok c-go" title={t('Open {host} in a new tab and fill it', { host: confirmGo })} onClick={() => void launch(confirm.item)}>
+                {t("Open")}{confirmGo}
               </button>
               <button class="c-cancel" onClick={() => setConfirm(null)}>
-                Cancel
-              </button>
+                {t("Cancel")}</button>
               <button class="c-alt" onClick={() => void confirmOk(confirm)}>
-                Fill here
-              </button>
+                {t("Fill here")}</button>
             </div>
           ) : (
             <div class="c-actions">
               <button class="c-cancel" onClick={() => setConfirm(null)}>
-                Cancel
-              </button>
+                {t("Cancel")}</button>
               <button class="c-ok" onClick={() => void confirmOk(confirm)}>
-                {confirm.kind === 'nofields' ? 'Teach this site' : 'Fill anyway'}
+                {confirm.kind === 'nofields' ? t('Teach this site') : t('Fill anyway')}
               </button>
             </div>
           )}
@@ -1097,15 +1088,15 @@ export function Main({
       )}
       {help && (
         <div id="help" class="open" onClick={(e) => e.target === e.currentTarget && setHelp(false)}>
-          <div class="h-card" role="dialog" aria-label="Keyboard shortcuts">
+          <div class="h-card" role="dialog" aria-label={t("Keyboard shortcuts")}>
             <div class="h-head">
-              <b>Keyboard shortcuts</b>
-              <button class="h-x ib" aria-label="Close" onClick={() => setHelp(false)}>
+              <b>{t("Keyboard shortcuts")}</b>
+              <button class="h-x ib" aria-label={t("Close")} onClick={() => setHelp(false)}>
                 <X />
               </button>
             </div>
             <HelpRows />
-            <p class="h-foot">Change the Chrome shortcut at chrome://extensions/shortcuts. Press Esc or ? to close.</p>
+            <p class="h-foot">{t("Change the Chrome shortcut at chrome://extensions/shortcuts. Press Esc or ? to close.")}</p>
           </div>
         </div>
       )}

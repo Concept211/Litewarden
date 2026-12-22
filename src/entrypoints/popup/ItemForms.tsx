@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The parts of the item page that differ by type (mockups item-types 2B, 3A, 4, 6): the card picture, the card and
 // identity forms and views, and custom fields. ItemView keeps the page around them (header, save, delete, sheets).
+import { t } from '../../shared/i18n';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Copy, Eye, EyeOff, Plus, X } from 'lucide-preact';
@@ -37,16 +38,18 @@ const dots = (s: string, max = 16) => '•'.repeat(Math.min(max, s.length));
 const val = (e: Event) => (e.currentTarget as HTMLInputElement).value;
 
 export function EyeBtn({ on, what, onClick }: { on: boolean; what: string; onClick: () => void }) {
+  const text = on ? t("Hide {what}", { what: t(what) }) : t("Show {what}", { what: t(what) });
   return (
-    <button type="button" class="ib" aria-label={`${on ? 'Hide' : 'Show'} ${what}`} title={`${on ? 'Hide' : 'Show'} ${what}`} onClick={onClick}>
+    <button type="button" class="ib" aria-label={text} title={text} onClick={onClick}>
       {on ? <EyeOff /> : <Eye />}
     </button>
   );
 }
 
 export function CopyBtn({ what, onClick }: { what: string; onClick: () => void }) {
+  const text = t("Copy {what}", { what: t(what.toLowerCase()) });
   return (
-    <button type="button" class="ib" aria-label={`Copy ${what.toLowerCase()}`} title={`Copy ${what.toLowerCase()}`} onClick={onClick}>
+    <button type="button" class="ib" aria-label={text} title={text} onClick={onClick}>
       <Copy />
     </button>
   );
@@ -68,11 +71,11 @@ export function CardFace({ card }: { card: Vals }) {
       <div class="cf-num">{d ? `•••• •••• •••• ${d.slice(-4)}` : '•••• •••• •••• ••••'}</div>
       <div class="cf-bot">
         <span>
-          <small>Cardholder</small>
-          {card.cardholderName || 'Your name'}
+          <small>{t("Cardholder")}</small>
+          {card.cardholderName || t("Your name")}
         </span>
         <span>
-          <small>Expires</small>
+          <small>{t("Expires")}</small>
           {exp || 'MM/YY'}
         </span>
       </div>
@@ -90,27 +93,27 @@ export function CardView({ card, copy }: { card: Vals; copy: CopyFn }) {
       <CardFace card={card} />
       <div class="group">
         {card.number && (
-          <Kv label="Number" actions={<><EyeBtn on={!!show.number} what="number" onClick={() => flip('number')} /><CopyBtn what="Number" onClick={() => copy(digits(card.number), 'Number', true)} /></>}>
+          <Kv label={t("Number")} actions={<><EyeBtn on={!!show.number} what="number" onClick={() => flip('number')} /><CopyBtn what="Number" onClick={() => copy(digits(card.number), 'Number', true)} /></>}>
             <div class="mono">{show.number ? formatNumber(card.number) : `•••• •••• •••• ${digits(card.number).slice(-4)}`}</div>
           </Kv>
         )}
         {exp && (
-          <Kv label={old ? <>Expires<span class="pill bad">Expired</span></> : 'Expires'} actions={<CopyBtn what="Expiry" onClick={() => copy(exp, 'Expiry', false)} />}>
+          <Kv label={old ? <>{t("Expires")}<span class="pill bad">{t("Expired")}</span></> : t("Expires")} actions={<CopyBtn what="Expiry" onClick={() => copy(exp, 'Expiry', false)} />}>
             <div class="mono">{exp}</div>
           </Kv>
         )}
         {card.code && (
-          <Kv label="Security code" actions={<><EyeBtn on={!!show.code} what="security code" onClick={() => flip('code')} /><CopyBtn what="Security code" onClick={() => copy(card.code, 'Security code', true)} /></>}>
+          <Kv label={t("Security code")} actions={<><EyeBtn on={!!show.code} what="security code" onClick={() => flip('code')} /><CopyBtn what="Security code" onClick={() => copy(card.code, 'Security code', true)} /></>}>
             <div class="mono">{show.code ? card.code : dots(card.code, 4)}</div>
           </Kv>
         )}
         {card.cardholderName && (
-          <Kv label="Cardholder" actions={<CopyBtn what="Cardholder" onClick={() => copy(card.cardholderName, 'Cardholder', false)} />}>
+          <Kv label={t("Cardholder")} actions={<CopyBtn what="Cardholder" onClick={() => copy(card.cardholderName, 'Cardholder', false)} />}>
             <div>{card.cardholderName}</div>
           </Kv>
         )}
         {card.brand && !card.number && (
-          <Kv label="Brand">
+          <Kv label={t("Brand")}>
             <div>{card.brand}</div>
           </Kv>
         )}
@@ -131,7 +134,7 @@ export function CardForm({ card, name, onCard, onName, nameErr }: { card: Vals; 
     <>
       <CardFace card={card} />
       <label class={`field${badNum ? ' err' : ''}`}>
-        <span class="l">Number</span>
+        <span class="l">{t("Number")}</span>
         <span class="inp">
           <input
             id="f-number"
@@ -149,24 +152,24 @@ export function CardForm({ card, name, onCard, onName, nameErr }: { card: Vals; 
           />
           <EyeBtn on={showNum} what="number" onClick={() => setShowNum(!showNum)} />
         </span>
-        {badNum && <span class="f-msg">This number doesn't look right. Check it against the card.</span>}
+        {badNum && <span class="f-msg">{t("This number doesn't look right. Check it against the card.")}</span>}
       </label>
       <label class="field">
-        <span class="l">Cardholder name</span>
+        <span class="l">{t("Cardholder name")}</span>
         <span class="inp">
-          <input id="f-holder" autocomplete="off" placeholder="As printed on the card" value={card.cardholderName ?? ''} onInput={(e) => onCard({ cardholderName: val(e) || null })} />
+          <input id="f-holder" autocomplete="off" placeholder={t("As printed on the card")} value={card.cardholderName ?? ''} onInput={(e) => onCard({ cardholderName: val(e) || null })} />
         </span>
       </label>
       <div class="two">
         <label class={`field${old ? ' err' : ''}`}>
-          <span class="l">Expires</span>
+          <span class="l">{t("Expires")}</span>
           <span class="inp">
             <input
               id="f-exp"
               class="mono"
               inputMode="numeric"
               autocomplete="off"
-              placeholder="MM / YY"
+              placeholder={t("MM / YY")}
               value={exp}
               onInput={(e) => {
                 const t = typeExpiry(val(e), exp);
@@ -177,22 +180,22 @@ export function CardForm({ card, name, onCard, onName, nameErr }: { card: Vals; 
               }}
             />
           </span>
-          {old && <span class="f-msg">Expired</span>}
+          {old && <span class="f-msg">{t("Expired")}</span>}
         </label>
         <label class="field">
-          <span class="l">Security code</span>
+          <span class="l">{t("Security code")}</span>
           <span class="inp">
-            <input id="f-code" class={`mono${showCode ? '' : ' masked'}`} inputMode="numeric" autocomplete="off" placeholder="CVC" maxLength={4} value={card.code ?? ''} onInput={(e) => onCard({ code: digits(val(e)).slice(0, 4) || null })} />
+            <input id="f-code" class={`mono${showCode ? '' : ' masked'}`} inputMode="numeric" autocomplete="off" placeholder={t("CVC")} maxLength={4} value={card.code ?? ''} onInput={(e) => onCard({ code: digits(val(e)).slice(0, 4) || null })} />
             <EyeBtn on={showCode} what="security code" onClick={() => setShowCode(!showCode)} />
           </span>
         </label>
       </div>
       <label class={`field${nameErr ? ' err' : ''}`}>
         <span class="l">
-          Name<small>Optional</small>
+          {t("Name")}<small>{t("Optional")}</small>
         </span>
         <span class="inp">
-          <input id="f-name" value={name} maxLength={1000} placeholder={[card.brand || (d ? 'Card' : ''), d ? `•${d.slice(-4)}` : ''].filter(Boolean).join(' ') || 'Visa •4242'} onInput={(e) => onName(val(e))} />
+          <input id="f-name" value={name} maxLength={1000} placeholder={[card.brand || (d ? t("Card") : ''), d ? `•${d.slice(-4)}` : ''].filter(Boolean).join(' ') || 'Visa •4242'} onInput={(e) => onName(val(e))} />
         </span>
         {nameErr && <span class="f-msg">{nameErr}</span>}
       </label>
@@ -240,7 +243,7 @@ export function IdentityView({ identity: i, fields, copy }: { identity: Vals; fi
   const work = [x.jobTitle, i.company].filter(Boolean).join(', ');
   const row = (label: string, v: string | null | undefined, shown?: ComponentChildren): ComponentChildren =>
     v ? (
-      <Kv label={label} actions={<CopyBtn what={label} onClick={() => copy(v, label, false)} />}>
+      <Kv label={t(label)} actions={<CopyBtn what={t(label)} onClick={() => copy(v, label, false)} />}>
         <div>{shown ?? v}</div>
       </Kv>
     ) : null;
@@ -263,7 +266,7 @@ export function IdentityView({ identity: i, fields, copy }: { identity: Vals; fi
           {row('Email', i.email)}
           {row('Phone', i.phone)}
           {addr && (
-            <Kv label="Address" actions={<CopyBtn what="Address" onClick={() => copy(addr, 'Address', false)} />}>
+            <Kv label={t("Address")} actions={<CopyBtn what="Address" onClick={() => copy(addr, 'Address', false)} />}>
               <div class="addr">{addr}</div>
             </Kv>
           )}
@@ -273,16 +276,16 @@ export function IdentityView({ identity: i, fields, copy }: { identity: Vals; fi
       )}
       {(docs.length > 0 || x.nationality) && (
         <>
-          <div class="g-title">ID numbers</div>
+          <div class="g-title">{t("ID numbers")}</div>
           <div class="group">
             {docs.map(({ k, label, sub }) => (
               <Kv
-                label={label}
+                label={t(label)}
                 actions={
                   i[k] ? (
                     <>
-                      <EyeBtn on={!!show[k]} what={label} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />
-                      <CopyBtn what={label} onClick={() => copy(i[k], label, true)} />
+                      <EyeBtn on={!!show[k]} what={t(label)} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />
+                      <CopyBtn what={t(label)} onClick={() => copy(i[k], label, true)} />
                     </>
                   ) : undefined
                 }
@@ -312,7 +315,7 @@ function DateBox({ id, label, value, past, onDate }: { id: string; label: string
           id={id}
           class="mono"
           inputMode="numeric"
-          placeholder="MM/DD/YYYY"
+          placeholder={t("MM/DD/YYYY")}
           autocomplete="off"
           maxLength={10}
           value={text}
@@ -360,21 +363,25 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
     else onId({ [k]: null });
   };
   const removeBtn = (k: string, label: string) => (
-    <button type="button" class="ib" aria-label={`Remove ${label.toLowerCase()}`} title="Remove" onClick={() => drop(k)}>
+    <button type="button" class="ib" aria-label={t("Remove {what}", { what: t(label) })} title={t("Remove")} onClick={() => drop(k)}>
       <X />
     </button>
   );
-  const text = (k: string, label: string | null, ph = '', extra: Record<string, unknown> = {}) => (
-    <label class="field">
-      {label && <span class="l">{label}</span>}
-      <span class="inp">
-        <input id={`f-${k}`} aria-label={label ?? ph} placeholder={ph} autocomplete="off" value={i[k] ?? ''} onInput={(e) => onId({ [k]: val(e) || null })} {...extra} />
-      </span>
-    </label>
-  );
+  const text = (k: string, label: string | null, ph = '', extra: Record<string, unknown> = {}) => {
+    const L = label ? t(label) : null;
+    const P = ph ? t(ph) : '';
+    return (
+      <label class="field">
+        {L && <span class="l">{L}</span>}
+        <span class="inp">
+          <input id={`f-${k}`} aria-label={L ?? P} placeholder={P} autocomplete="off" value={i[k] ?? ''} onInput={(e) => onId({ [k]: val(e) || null })} {...extra} />
+        </span>
+      </label>
+    );
+  };
   const xText = (part: Extra, label: string, chip?: string) => (
     <label class="field" onInput={chip ? () => keep(chip) : undefined}>
-      <span class="l">{label}</span>
+      <span class="l">{t(label)}</span>
       <span class="inp">
         <input id={`f-${part}`} autocomplete="off" value={xVal(part)} onInput={(e) => setX(part, val(e) || null)} />
         {chip && removeBtn(chip, label)}
@@ -384,25 +391,25 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
   const secret = (k: string, label: string, hint: string) => (
     <label class="field">
       <span class="l">
-        {label}
-        <small>Hidden when you view it</small>
+        {t(label)}
+        <small>{t("Hidden when you view it")}</small>
       </span>
       <span class="inp">
         <input id={`f-${k}`} aria-label={hint} class={`mono${show[k] ? '' : ' masked'}`} autocomplete="off" spellcheck={false} value={i[k] ?? ''} onInput={(e) => onId({ [k]: val(e) })} />
-        <EyeBtn on={!!show[k]} what={hint.toLowerCase()} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />
+        <EyeBtn on={!!show[k]} what={hint} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />
       </span>
     </label>
   );
   const doc = (k: string, title: string, num: string, issuer: Extra, issuerLabel: string, expiry: Extra) => (
     <div class="doc" onInput={() => keep(k)}>
       <div class="doc-h">
-        {title}
+        {t(title)}
         {removeBtn(k, title)}
       </div>
-      {secret(num, 'Number', `${title} number`)}
+      {secret(num, 'Number', t('{title} number', { title: t(title) }))}
       <div class="two">
         {xText(issuer, issuerLabel)}
-        <DateBox id={`f-${expiry}`} label="Expires" value={x.values[expiry]} past={false} onDate={(v) => setX(expiry, v)} />
+        <DateBox id={`f-${expiry}`} label={t("Expires")} value={x.values[expiry]} past={false} onDate={(v) => setX(expiry, v)} />
       </div>
     </div>
   );
@@ -411,7 +418,7 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
     <>
       <label class={`field${nameErr ? ' err' : ''}`}>
         <span class="l">
-          Name<small>Optional</small>
+          {t("Name")}<small>{t("Optional")}</small>
         </span>
         <span class="inp">
           <input id="f-name" value={name} maxLength={1000} placeholder={[i.firstName, i.lastName].filter(Boolean).join(' ') || 'Alex Rivera'} onInput={(e) => onName(val(e))} />
@@ -423,14 +430,14 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
         {text('lastName', 'Last name')}
       </div>
       <div class="two">
-        <DateBox id="f-dob" label="Date of birth" value={x.values.dob} past onDate={(v) => setX('dob', v)} />
+        <DateBox id="f-dob" label={t("Date of birth")} value={x.values.dob} past onDate={(v) => setX('dob', v)} />
         <label class="field">
-          <span class="l">Gender</span>
+          <span class="l">{t("Gender")}</span>
           <span class="inp">
             <select id="f-gender" value={x.values.gender ?? ''} onChange={(e) => setX('gender', (e.currentTarget as HTMLSelectElement).value || null)}>
-              <option value="">Choose</option>
+              <option value="">{t("Choose")}</option>
               {genders.map((g) => (
-                <option value={g}>{g}</option>
+                <option value={g}>{t(g)}</option>
               ))}
             </select>
           </span>
@@ -454,8 +461,8 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
         ) : (
           <label class="field">
             <span class="l">
-              {label}
-              {isSecret && <small>Hidden when you view it</small>}
+              {t(label)}
+              {isSecret && <small>{t("Hidden when you view it")}</small>}
             </span>
             <span class="inp">
               <input id={`f-${k}`} class={isSecret ? `mono${show[k] ? '' : ' masked'}` : ''} autocomplete="off" spellcheck={false} value={i[k] ?? ''} onInput={(e) => onId({ [k]: val(e) })} />
@@ -478,7 +485,7 @@ export function IdentityForm({ identity: i, fields, name, onId, onFields, onName
               }}
             >
               <Plus />
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -496,26 +503,26 @@ export function FieldsView({ fields, copy }: { fields: NonNullable<FullItem['fie
   const [show, setShow] = useState<Record<number, boolean>>({});
   return (
     <>
-      <div class="g-title">Custom fields</div>
+      <div class="g-title">{t("Custom fields")}</div>
       <div class="group">
         {fields.map((f, k) => {
-          const label = f.name || 'Field';
+          const label = f.name || t("Field");
           if (f.type === 3)
             return (
               <Kv label={label}>
-                <div class="muted">Linked to the {linkedLabel(f.linkedId).toLowerCase()}</div>
+                <div class="muted">{t("Linked to the {what}", { what: t(linkedLabel(f.linkedId)) })}</div>
               </Kv>
             );
           if (f.type === 2)
             return (
               <Kv label={label}>
-                <div>{f.value === 'true' ? 'Yes' : 'No'}</div>
+                <div>{f.value === 'true' ? t("Yes") : t("No")}</div>
               </Kv>
             );
           const hidden = f.type === 1;
           return (
             <Kv label={label} actions={<>{hidden && f.value && <EyeBtn on={!!show[k]} what={label} onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />}{f.value && <CopyBtn what={label} onClick={() => copy(f.value, label, hidden)} />}</>}>
-              <div class={hidden ? 'mono' : ''}>{hidden && !show[k] ? dots(f.value ?? '', 10) : f.value || <span class="muted">Empty</span>}</div>
+              <div class={hidden ? 'mono' : ''}>{hidden && !show[k] ? dots(f.value ?? '', 10) : f.value || <span class="muted">{t("Empty")}</span>}</div>
             </Kv>
           );
         })}
@@ -533,27 +540,27 @@ export function FieldsForm({ fields, onChange }: { fields: FieldDraft[]; onChang
   };
   return (
     <div class="field">
-      <span class="l">Custom fields</span>
+      <span class="l">{t("Custom fields")}</span>
       {fields.length > 0 && (
         <div class="group">
           {fields.map((f, k) => (
             <div class="cf">
               <span class="inp">
-                <input id={`f-cf${k}`} aria-label={`Field ${k + 1} name`} placeholder="Name" value={f.name} onInput={(e) => set(k, { name: val(e) })} />
+                <input id={`f-cf${k}`} aria-label={t("Field {n} name", { n: k + 1 })} placeholder={t("Name")} value={f.name} onInput={(e) => set(k, { name: val(e) })} />
               </span>
               {f.type === 3 ? (
-                <span class="cf-fixed muted">Linked to the {linkedLabel(f.linkedId).toLowerCase()}</span>
+                <span class="cf-fixed muted">{t("Linked to the {what}", { what: t(linkedLabel(f.linkedId)) })}</span>
               ) : f.type === 2 ? (
                 <span class="cf-fixed">
-                  <Switch on={f.value === 'true'} label={`${f.name || 'Field'} on`} onChange={(v) => set(k, { value: v ? 'true' : 'false' })} />
+                  <Switch on={f.value === 'true'} label={t("{name} on", { name: f.name || t("Field") })} onChange={(v) => set(k, { value: v ? 'true' : 'false' })} />
                 </span>
               ) : (
                 <span class="inp">
-                  <input aria-label={`Field ${k + 1} value`} placeholder="Value" class={f.type === 1 ? `mono${show[k] ? '' : ' masked'}` : ''} autocomplete="off" spellcheck={false} value={f.value} onInput={(e) => set(k, { value: val(e) })} />
+                  <input aria-label={t("Field {n} value", { n: k + 1 })} placeholder={t("Value")} class={f.type === 1 ? `mono${show[k] ? '' : ' masked'}` : ''} autocomplete="off" spellcheck={false} value={f.value} onInput={(e) => set(k, { value: val(e) })} />
                   {f.type === 1 && <EyeBtn on={!!show[k]} what="value" onClick={() => setShow((s) => ({ ...s, [k]: !s[k] }))} />}
                 </span>
               )}
-              <button type="button" class="ib" aria-label={`Remove field ${k + 1}`} title="Remove" onClick={() => onChange(fields.filter((_, i) => i !== k))}>
+              <button type="button" class="ib" aria-label={t("Remove field {n}", { n: k + 1 })} title={t("Remove")} onClick={() => onChange(fields.filter((_, i) => i !== k))}>
                 <X />
               </button>
             </div>
@@ -563,16 +570,13 @@ export function FieldsForm({ fields, onChange }: { fields: FieldDraft[]; onChang
       <div class="cf-adds">
         <button type="button" class="btn ghost add" onClick={() => add(0)}>
           <Plus />
-          Add text field
-        </button>
+          {t("Add text field")}</button>
         <button type="button" class="btn ghost add" onClick={() => add(1)}>
           <Plus />
-          Add hidden field
-        </button>
+          {t("Add hidden field")}</button>
         <button type="button" class="btn ghost add" onClick={() => add(2)}>
           <Plus />
-          Add checkbox
-        </button>
+          {t("Add checkbox")}</button>
       </div>
     </div>
   );

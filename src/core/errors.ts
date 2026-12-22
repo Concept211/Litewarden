@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Typed errors. Every one carries a plain-words message the UI can show as is.
+import { t } from '../shared/i18n';
 
 export class LitewardenError extends Error {
   override name = 'LitewardenError';
@@ -10,8 +11,10 @@ export class UnsupportedKeyFormat extends LitewardenError {
   override name = 'UnsupportedKeyFormat';
   constructor(public readonly detail: string) {
     super(
-      `This account uses a newer encryption format (${detail}) that Litewarden can't read yet. ` +
-        'Your vault is safe and unchanged; use the web vault until Litewarden adds support.',
+      t(
+        "This account uses a newer encryption format ({detail}) that Litewarden can't read yet. Your vault is safe and unchanged; use the web vault until Litewarden adds support.",
+        { detail },
+      ),
     );
   }
 }
@@ -36,21 +39,21 @@ export class ApiError extends LitewardenError {
 export class TwoFactorRequired extends LitewardenError {
   override name = 'TwoFactorRequired';
   constructor(public readonly providers: number[]) {
-    super('This account needs a two-step login code.');
+    super(t('This account needs a two-step login code.'));
   }
 }
 
 export class WrongPassword extends LitewardenError {
   override name = 'WrongPassword';
   constructor() {
-    super('Wrong email or master password.');
+    super(t('Wrong email or master password.'));
   }
 }
 
 export class WrongTwoFactorCode extends LitewardenError {
   override name = 'WrongTwoFactorCode';
   constructor() {
-    super("That code didn't work. Codes change every 30 seconds; try the current one.");
+    super(t("That code didn't work. Codes change every 30 seconds; try the current one."));
   }
 }
 
@@ -60,7 +63,7 @@ export class ServerUnreachable extends LitewardenError {
     public readonly url: string,
     cause?: unknown,
   ) {
-    super(`Can't reach ${url}. Check the address and that the server is running.`, { cause });
+    super(t("Can't reach {url}. Check the address and that the server is running.", { url }), { cause });
   }
 }
 
@@ -68,7 +71,7 @@ export class ServerUnreachable extends LitewardenError {
 export class SessionEnded extends LitewardenError {
   override name = 'SessionEnded';
   constructor() {
-    super('Your sign-in has ended. Sign in again to sync.');
+    super(t('Your sign-in has ended. Sign in again to sync.'));
   }
 }
 
@@ -89,8 +92,10 @@ export class WeakKdf extends LitewardenError {
   override name = 'WeakKdf';
   constructor(detail: string) {
     super(
-      `This server reports weak encryption settings (${detail}), so Litewarden stopped before sending your password. ` +
-        'Your master password is safe. Check the address, and if it is right, raise the settings in the web vault under Account security.',
+      t(
+        'This server reports weak encryption settings ({detail}), so Litewarden stopped before sending your password. Your master password is safe. Check the address, and if it is right, raise the settings in the web vault under Account security.',
+        { detail },
+      ),
     );
   }
 }
