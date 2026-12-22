@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import { CORPUS_PORT, e2eCreds } from './accounts';
 import { EXT, expect, test } from './fixtures';
 import { finishFirstRun, shot, signIn, signOut, watchErrors, budget } from './helpers';
-import { clickIcon, contentCost, frameBox, gone, icons, overlaps, protectedBoxes, serverLogins, surface, tabIdOf, pressOrExplain, createLogins, deleteItems, ensureFolder, serverItems, assertNotCut } from './inpage-helpers';
+import { clickIcon, contentCost, frameBox, gone, icons, overlaps, protectedBoxes, serverLogins, surface, tabIdOf, pressOrExplain, createLogins, deleteFolder, deleteItems, ensureFolder, serverItems, assertNotCut } from './inpage-helpers';
 
 // Independent tests: each opens its own page. Sign-in happens per worker in beforeAll, so after a failure
 // Playwright's fresh worker signs in again and the rest of the file still runs (serial mode would skip it).
@@ -38,7 +38,8 @@ test.beforeAll(async ({ popup, ctx }) => {
 });
 test.afterAll(async () => {
   // 46 items a run add up and slow every later test on this server. Here, not in the test: each delete pushes to the worker.
-  await deleteItems(/^(A many \d\d|Zz the one)$/);
+  await deleteItems(/^(A many \d\d|Zz the one|dash(1280|420|340)-.*)$/);
+  await deleteFolder('E2E Save bar'); // popup.spec counts the account's folders
   if (errors.length) console.log('console errors:\n' + errors.join('\n'));
   expect(errors, 'console errors').toEqual([]);
 });
@@ -867,6 +868,9 @@ test('narrow, short window: the save prompt becomes the slim bar and still cover
 for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
   test(`slim bar at ${width}px: pick a folder before saving; the bar and the confirmation are never cut off`, async ({ ctx, popup }) => {
     const id = await ensureFolder('E2E Save bar');
+    // Not on CI: on Linux, right after a scaled screenshot, a third of the next clicks went to the page instead of the
+    // frame over it (10 of 30; without the screenshot 0 of 30). Real use has no screenshots, so only this test is hit.
+    const look = async (state: string) => void (process.env.CI || (await shot(p, `inpage-bar-${state}-${width}`, 2)));
     const s = await popup();
     expect(((await s.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }))) as { ok: boolean }).ok).toBe(true);
     await s.close();
@@ -885,7 +889,7 @@ for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
     await assertNotCut(f);
     // The folder's name is readable, whatever the username's length.
     expect(await pick.evaluate((el) => (getComputedStyle(el) as unknown as { fieldSizing: string }).fieldSizing !== 'content' || el.scrollWidth <= el.clientWidth)).toBe(true);
-    await shot(p, `inpage-bar-folder-${width}`, 2);
+    await look('folder');
     await pick.selectOption({ label: 'E2E Save bar' });
     await p.waitForTimeout(400); // past the click guard
 
@@ -898,7 +902,7 @@ for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
     await f.locator('.bar .btn').click();
     await expect(f.locator('.bar .p-err')).toBeVisible();
     await assertNotCut(f);
-    await shot(p, `inpage-bar-error-${width}`, 2);
+    await look('error');
     await f.evaluate(() => void (chrome.runtime.sendMessage = (window as unknown as { real: typeof chrome.runtime.sendMessage }).real));
     await p.setViewportSize({ width: width + 1, height }); // the page places the bar again
     await expect(pick).toHaveValue(id);
@@ -907,14 +911,15 @@ for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
     await expect(f.locator('.conf')).toContainText('Login saved');
     await expect(f.locator('.conf')).toContainText(`${user} on ${host.toLowerCase()}.save-lw.test`);
     await assertNotCut(f);
-    await shot(p, `inpage-bar-saved-${width}`, 2);
+    await look('saved');
+    // Each look signs in and decrypts the whole account (2,000 items): seconds on a busy machine, so a long limit.
     const saved = async () => (await serverItems(`${host}.save-lw.test`)).map((x) => [x.login?.username, x.folderId]);
-    await expect.poll(saved).toEqual([[user, id]]);
+    await expect.poll(saved, { timeout: 45_000 }).toEqual([[user, id]]);
 
     // Undo takes it back and returns to the bar, with the folder still picked.
     await f.locator('.conf .btn.ghost').click();
     await expect(pick).toHaveValue(id);
-    await expect.poll(saved).toEqual([]);
+    await expect.poll(saved, { timeout: 45_000 }).toEqual([]);
     await assertNotCut(f);
     await expect.poll(async () => (await frameBox(f)).h, { message: 'back to the slim height' }).toBeLessThan(70);
     await f.locator('button[aria-label="Not now"]').click();
