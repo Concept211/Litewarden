@@ -6,7 +6,8 @@ import { fenceStorage, getSettings, local, mem, type IndexItem, type Settings } 
 import { clearClipboard, rememberCopy } from './clipboard';
 import { fill } from './fill';
 import { launch } from './launch';
-import { csHandlers, forgetTab, inpageHandlers, onUnlocked, openMenuAt, openMenuCommand, patchSettings, pushPrompt, refreshAll } from './inpage';
+import { csHandlers, forgetTab, inpageHandlers, onIndexReady, openMenuAt, openMenuCommand, patchSettings, pushPrompt, refreshAll } from './inpage';
+import { pruneGenerated } from './generated';
 import { armSyncAlarm, startLive, stopLive } from './live';
 import * as S from './session';
 import { forgetTotpTab, totpHandlers } from './twofa';
@@ -163,7 +164,7 @@ export default defineBackground(() => {
     if (!unlocked) void mem.remove('tabMatches');
     void refreshAll().catch(() => {});
     if (unlocked) {
-      void onUnlocked().catch(() => {});
+      void pruneGenerated().catch(() => {});
       void startLive().catch(() => {});
       void armSyncAlarm().catch(() => {});
     } else {
@@ -171,7 +172,10 @@ export default defineBackground(() => {
       void chrome.alarms.clear('sync');
     }
   });
-  S.setIndexListener(() => void matchActiveTabs());
+  S.setIndexListener(() => {
+    void matchActiveTabs();
+    void onIndexReady().catch(() => {});
+  });
 
   chrome.runtime.onMessage.addListener((msg: Req & { target?: string; event?: string }, sender, reply) => {
     if (!msg || msg.target || msg.event || !(msg.type in handlers)) return false;

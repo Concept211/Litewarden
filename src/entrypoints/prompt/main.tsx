@@ -91,9 +91,9 @@ function Prompt() {
 
   const upd = d.kind === 'update';
   const locked = d.kind === 'locked';
-  const title = upd ? `Update password for ${d.username || 'this login'}?` : `Save login for ${d.site}?`;
+  const title = upd ? `Update password for ${d.username || 'this login'}?` : locked ? `New login for ${d.site}?` : `Save login for ${d.site}?`;
   const site = <Site host={d.site} />;
-  const heading = upd ? title : <>Save login for {site}?</>;
+  const heading = upd ? title : <>{locked ? 'New' : 'Save'} login for {site}?</>;
   const X_ = (
     <button class="ib x" aria-label="Not now" title="Not now (Esc)" onClick={(e) => void act('notnow', e)}>
       <X />
@@ -129,7 +129,7 @@ function Prompt() {
     </select>
   );
 
-  const primary = locked ? 'Unlock to save' : upd ? 'Update' : 'Save';
+  const primary = locked ? 'Unlock' : upd ? 'Update' : 'Save';
   const primaryAct: Act = locked ? 'unlock' : 'save';
 
   if (bar)
@@ -148,7 +148,7 @@ function Prompt() {
                 </label>
               </div>
             ) : (
-              <span>{locked ? 'Litewarden is locked' : upd ? 'The password you just used is new' : `${d.username || 'No username'} · ••••••••••`}</span>
+              <span>{locked ? "Unlock to check if it's already saved" : upd ? 'The password you just used is new' : `${d.username || 'No username'} · ••••••••••`}</span>
             )}
           </div>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>
@@ -174,7 +174,7 @@ function Prompt() {
         {blocked && <div class="blocked">Part of this card is hidden by the page, so clicks are ignored.</div>}
         <div class="p-body">
           {locked ? (
-            <p class="p-text">Litewarden is locked. Unlock it to save {d.username ? <b>{d.username}</b> : 'this login'} for {site}.</p>
+            <p class="p-text">Litewarden is locked, so it can't tell if {d.username ? <b>{d.username}</b> : 'this login'} is already saved. Unlock it to check.</p>
           ) : upd ? (
             <div class="diff">
               <div>
@@ -224,7 +224,7 @@ function Prompt() {
             Not now
           </button>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>
-            {busy === primaryAct ? <span class="spinner" /> : locked ? 'Unlock' : primary}
+            {busy === primaryAct ? <span class="spinner" /> : primary}
           </button>
         </div>
       </div>

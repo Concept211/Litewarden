@@ -47,7 +47,9 @@ async function siteLogins(url: string) {
 
 /** What to offer for this key on this page. Null: nothing (it's already saved on one of the site's logins). */
 async function decide(url: string, secret: string): Promise<Pick<PendingTotp, 'kind' | 'itemId'> | null> {
-  if (!(await mem.get('session')).session) return { kind: 'locked', itemId: null };
+  // No item list: locked, or just unlocked and still decrypting it (onUnlockedTotp decides again when it's there).
+  const { session, index } = await mem.get('session', 'index');
+  if (!session || !index) return { kind: 'locked', itemId: null };
   const logins = await siteLogins(url);
   if (!logins.length) return { kind: 'new', itemId: null };
   const key = keyOf(secret);
@@ -230,7 +232,7 @@ async function act(a: Api['totpAct'][0], sender: chrome.runtime.MessageSender): 
   }
 }
 
-/** After an unlock, cards that said "Unlock" get their real offer. */
+/** After an unlock, once the item list is decrypted: cards that said "Unlock" get their real offer. */
 export async function onUnlockedTotp() {
   for (const [t, p] of Object.entries(await pendings())) {
     if (p.kind !== 'locked') continue;

@@ -38,7 +38,7 @@ test.beforeAll(async ({ popup, ctx }) => {
 });
 test.afterAll(async () => {
   // 46 items a run add up and slow every later test on this server. Here, not in the test: each delete pushes to the worker.
-  await deleteItems(/^(A many \d\d|Zz the one|dash(1280|420|340)-.*)$/);
+  await deleteItems(/^(A many \d\d|Zz the one|Known known\d+-.*|dash(1280|420|340)-.*)$/);
   await deleteFolder('E2E Save bar'); // popup.spec counts the account's folders
   if (errors.length) console.log('console errors:\n' + errors.join('\n'));
   expect(errors, 'console errors').toEqual([]);
@@ -486,6 +486,77 @@ test('saving while locked: "Unlock to save", unlock, then save', async ({ ctx, p
   await p.close();
 });
 
+for (const [what, saved, submitted, title] of [
+  ['already saved', 'Known-Pa55', 'Known-Pa55', null],
+  ['saved with another password', 'Known-OLD', 'Known-NEW', 'Update password for'],
+  ['saved on another device since the lock', 'Known-Pa55', 'Known-Pa55', null],
+] as const) {
+  test(`submitted while locked, ${what}: after the unlock it is never offered as new`, async ({ ctx, popup }) => {
+    // Regression: nothing syncs while locked, and the unlock compared with this device's old copy, once. A login saved
+    // elsewhere since then was offered as new, and Save made a second one.
+    const elsewhere = what.includes('another device');
+    const host = `known${what.length}-${RUN}`;
+    const user = `known-${RUN}`; // the same on all three sites, which share a domain: an update must pick this site's
+    const make = () => createLogins([{ name: `Known ${host}`, username: user, password: saved, uri: SAVE(host, '') }]);
+    const s = await popup();
+    await s.waitForSelector('#q, #pw');
+    if (await s.locator('#pw').count()) {
+      await s.fill('#pw', creds.main.password);
+      await s.keyboard.press('Enter');
+      await s.waitForSelector('#q', { timeout: 30_000 });
+    }
+    if (!elsewhere) {
+      await make();
+      expect(((await s.evaluate(() => chrome.runtime.sendMessage({ type: 'sync' }))) as { ok: boolean }).ok).toBe(true);
+    }
+    await s.click('button[aria-label="Lock"]');
+    await s.waitForSelector('#go');
+    await s.close();
+    if (elsewhere) await make();
+
+    const p = await page(ctx, SAVE(host, 'login-nav.html'));
+    await expect.poll(async () => (await icons(p)).length).toBe(2);
+    await submitLogin(p, user, submitted);
+    await p.waitForURL(/welcome\.html/);
+    const f = await surface(p, 'prompt', 20_000);
+    await expect(f.locator('.p-body')).toContainText("can't tell if");
+    // Every title the card shows from here on, however briefly.
+    await f.evaluate(() => {
+      const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
+      const note = () => void seen.push(document.querySelector('.p-head b, .bar b')?.textContent ?? '');
+      new MutationObserver(note).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    const titles = () => f.evaluate(() => (window as unknown as { seen: string[] }).seen);
+
+    const u = await popup(p);
+    await u.fill('#pw', creds.main.password);
+    await u.keyboard.press('Enter');
+    await u.waitForSelector('#q', { timeout: 30_000 });
+    await u.close();
+    if (title) {
+      await expect(f.locator('.p-head b')).toContainText(`${title} ${user}?`, { timeout: 20_000 });
+      expect((await titles()).filter((x) => x.startsWith('Save login'))).toEqual([]);
+      await p.reload(); // a popup tab stops Playwright's clicks from reaching the old frame (see the test above)
+      const f2 = await surface(p, 'prompt');
+      await p.waitForTimeout(600);
+      await f2.locator('.p-acts .btn:not(.sec)').click();
+      await expect(f2.locator('.conf')).toContainText('Password updated');
+    } else {
+      let last: string[] = [];
+      const closed = async () => {
+        if (await gone(p, 'prompt')) return true;
+        last = await titles().catch(() => last);
+        return false;
+      };
+      await expect.poll(closed, { timeout: 20_000, intervals: [50] }).toBe(true);
+      expect(last.filter((x) => x.startsWith('Save login')), 'offered as new, even briefly').toEqual([]);
+    }
+    // One login on the server, with the password just used.
+    expect((await serverLogins(host)).filter((x) => !x.deleted).map((x) => x.password)).toEqual([submitted]);
+    await p.close();
+  });
+}
+
 test('the toolbar popup a card asked for closes once unlocked; one opened from the toolbar stays open', async ({ ctx, popup, sw, extId }) => {
   const lockNow = async () => {
     const s = await popup();
@@ -907,6 +978,11 @@ for (const [width, height] of [[1280, 760], [420, 260], [340, 260]] as const) {
     await p.setViewportSize({ width: width + 1, height }); // the page places the bar again
     await expect(pick).toHaveValue(id);
 
+    // The confirmation closes itself after 8 s, which reading the whole account below can outlast on a busy machine.
+    await f.evaluate(() => {
+      const real = window.setTimeout.bind(window);
+      window.setTimeout = ((fn: () => void, ms?: number) => real(fn, ms === 8000 ? 90_000 : ms)) as typeof window.setTimeout;
+    });
     await f.locator('.bar .btn').click();
     await expect(f.locator('.conf')).toContainText('Login saved');
     await expect(f.locator('.conf')).toContainText(`${user} on ${host.toLowerCase()}.save-lw.test`);

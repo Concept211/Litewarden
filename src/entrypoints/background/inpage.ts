@@ -12,7 +12,7 @@ import type { SiteRule } from '../../shared/rules';
 import { getSettings, local, mem, type IndexItem, type PendingSave, type Settings, type Surface, type TeachState } from '../../shared/store';
 import { copySecret } from './clipboard';
 import { fillForm, fillFrame } from './fill';
-import { forgetGenerated, generatedPassword, keepGenerated, missedFor, pruneGenerated } from './generated';
+import { forgetGenerated, generatedPassword, keepGenerated, missedFor } from './generated';
 import * as S from './session';
 import { forgetTotpTab, onUnlockedTotp, openTotpSurface, twofaCs } from './twofa';
 
@@ -220,9 +220,14 @@ async function setPending(t: string, p: PendingSave | null) {
 async function decide(url: string, c: Captured, settings: Settings): Promise<Pick<PendingSave, 'kind' | 'itemId'> | null> {
   const host = hostOf(url);
   if (!settings.savePrompt || settings.neverSaveSites.includes(host)) return null;
-  if (!(await mem.get('session')).session) return { kind: 'locked', itemId: null };
-  const { index } = await mem.get('index');
-  const matches = (index ?? []).filter((it) => it.type === 1 && it.uris.length && matchesPage(it.uris, url));
+  const { session, index } = await mem.get('session', 'index');
+  // No item list yet: locked, or just unlocked and still decrypting. Either way it can't tell what's already saved;
+  // recheckSaves() decides again once the list is there.
+  if (!session || !index) return { kind: 'locked', itemId: null };
+  // This exact site's logins first: a domain's other sites match too, and with the same username on two of them an
+  // update must not go to the other one.
+  const other = (it: { hosts: string[] }) => (it.hosts.includes(host) ? 0 : 1);
+  const matches = index.filter((it) => it.type === 1 && it.uris.length && matchesPage(it.uris, url)).sort((a, b) => other(a) - other(b));
   // Narrow by username with the index (no decryption), then decrypt only those candidates. No cap: a site can have
   // many saved logins, and checking only the first few by name made an existing login look new.
   const user = c.username.toLowerCase();
@@ -267,6 +272,8 @@ async function submitted(c: Captured, sender: chrome.runtime.MessageSender): Pro
   const t = token();
   const signIn = !c.current && !c.isNew;
   await setPending(t, { tabId, url, username: c.username, password: c.password, current: c.current, signIn, kind: d.kind, itemId: d.itemId, created: Date.now(), state: 'ask' });
+  // The list was finished while this was being decided and stored: nothing else would look at it again.
+  if (d.kind === 'locked' && (await mem.get('index')).index) void recheckSaves().catch(() => {});
   // A submit that navigates may already have replaced the page by now: deliver to whatever page the tab shows.
   // (The next page's "load complete" delivers again; showing is idempotent per token.)
   if (sender.frameId === 0) void deliverPrompt(tabId, t);
@@ -296,7 +303,18 @@ export function draftFrom(it: FullItem): Draft {
   return { type: it.type, name: it.name, notes: it.notes, folderId: it.folderId, login: it.login ? { ...it.login, uris: [...it.login.uris] } : undefined };
 }
 
+/** Prompts being saved or undone. That changes the item list, and the recheck must not close their card. */
+const acting = new Set<string>();
 async function promptAct(a: Api['promptAct'][0], sender: chrome.runtime.MessageSender): Promise<PromptData> {
+  if (a.act !== 'save' && a.act !== 'undo') return promptActNow(a, sender);
+  acting.add(a.token);
+  try {
+    return await promptActNow(a, sender);
+  } finally {
+    acting.delete(a.token);
+  }
+}
+async function promptActNow(a: Api['promptAct'][0], sender: chrome.runtime.MessageSender): Promise<PromptData> {
   const p = (await pendings())[a.token];
   if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError('This prompt has expired.');
   const host = hostOf(p.url);
@@ -362,15 +380,32 @@ async function closePrompt(t: string, tabId: number) {
   await dropSurface(t);
 }
 
-/** After an unlock, prompts that were waiting ("Unlock to save") get their real answer. */
-export async function onUnlocked() {
+/**
+ * The item list was decrypted (after an unlock) or changed (a sync, a live update): decide the waiting offers again.
+ * Once isn't enough: nothing syncs while locked, so at the unlock this device's copy may be days old, and a login saved
+ * elsewhere since then looks new until the sync that follows brings it in.
+ */
+export async function onIndexReady() {
   await onUnlockedTotp().catch(() => {});
-  await pruneGenerated().catch(() => {});
-  const all = await pendings();
+  await recheckSaves();
+}
+
+/** How long an unlocked card waits for that sync before it offers to save (a slow or unreachable server). */
+const SYNC_WAIT = 5000;
+
+async function recheckSaves() {
   const settings = await getSettings();
-  for (const [t, p] of Object.entries(all)) {
-    if (p.kind !== 'locked') continue;
-    const d = await decide(p.url, { username: p.username, password: p.password, current: p.current, isNew: false }, settings);
+  for (const [t, p] of Object.entries(await pendings())) {
+    if (p.state !== 'ask' || acting.has(t)) continue;
+    const again = () => decide(p.url, { username: p.username, password: p.password, current: p.current, isNew: false }, settings);
+    let d = await again();
+    if (p.kind === 'locked' && d?.kind === 'save' && S.syncInFlight()) {
+      await Promise.race([S.syncInFlight()!.catch(() => {}), new Promise((r) => setTimeout(r, SYNC_WAIT))]);
+      d = await again();
+    }
+    if (d && d.kind === p.kind && d.itemId === p.itemId) continue;
+    // Answered while this was deciding: leave it.
+    if (acting.has(t) || (await pendings())[t]?.state !== 'ask') continue;
     if (!d) {
       await setPending(t, null);
       await closePrompt(t, p.tabId);

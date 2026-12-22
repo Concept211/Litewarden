@@ -423,6 +423,8 @@ export function syncNow(report: boolean) {
   syncing ??= doSync(report).finally(() => (syncing = null));
   return syncing;
 }
+/** The sync that's running, if any. */
+export const syncInFlight = () => syncing;
 
 /**
  * Writers of the local vault and index run one at a time. Each reads the index, changes it and writes it back, so two
