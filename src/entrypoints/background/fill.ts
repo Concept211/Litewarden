@@ -98,12 +98,9 @@ async function run(tabId: number, frameId: number, host: string, id: string, log
  * Fill a whole card or address: every frame of the tab that has a part of the form, since payment companies (Stripe,
  * Braintree, Adyen) put each card box in a frame of their own. Frames from another origin than the shop's page get
  * nothing until the user agreed to those origins for this shop (`allowed`); the answer names them so the menu can
- * ask. `force`: the user just said yes, so the origins found are filled (the caller remembers them).
+ * ask. `allowAll` follows the user's setting for embedded forms.
  */
-export async function fillForm(tabId: number, id: string, allowed: string[], force: boolean): Promise<FillResult> {
-  const tab = await chrome.tabs.get(tabId);
-  const url = tab.url ?? '';
-  if (!/^https?:\/\//i.test(url)) return { outcome: 'blocked-page' };
+export async function fillForm(tabId: number, url: string, id: string, allowed: string[], allowAll: boolean): Promise<FillResult> {
   if (await needsReprompt(id)) return { outcome: 'reprompt' };
   const item = await fullItem(id);
   const kind = item.type === 3 && item.card ? 'card' : item.type === 4 && item.identity ? 'identity' : null;
@@ -116,14 +113,15 @@ export async function fillForm(tabId: number, id: string, allowed: string[], for
   }
   const probes = await chrome.scripting.executeScript({ target, func: (k: 'card' | 'identity') => window.__lwProbeForm?.(k) ?? null, args: [kind] });
   const pageOrigin = new URL(url).origin;
+  if (probes.find((r) => r.frameId === 0)?.result?.origin !== pageOrigin) return { outcome: 'blocked-page' };
   const cands = probes
-    .map((r) => ({ frameId: r.frameId, p: r.result as { count: number; number: boolean; origin: string } | null }))
-    .filter((c): c is { frameId: number; p: { count: number; number: boolean; origin: string } } => !!c.p && c.p.count > 0);
+    .filter((r) => r.result && r.result.count > 0)
+    .map((r) => ({ documentId: r.documentId, p: r.result! }));
   // A card goes nowhere without a number box somewhere on the page (an "Expiry" alone is not a card form).
   if (!cands.length || (kind === 'card' && !cands.some((c) => c.p.number))) return { outcome: 'no-fields' };
   const foreign = [...new Set(cands.map((c) => c.p.origin).filter((o) => o !== pageOrigin))];
   const unasked = foreign.filter((o) => !allowed.includes(o));
-  if (unasked.length && !force) return { outcome: 'confirm-frame', frameOrigins: foreign };
+  if (unasked.length && !allowAll) return { outcome: 'confirm-frame', frameOrigins: foreign };
 
   const c = item.card ?? {};
   const i = item.identity ?? {};
@@ -136,7 +134,7 @@ export async function fillForm(tabId: number, id: string, allowed: string[], for
   for (const cand of cands) {
     const [res] = await chrome.scripting
       .executeScript({
-        target: { tabId, frameIds: [cand.frameId] },
+        target: { tabId, documentIds: [cand.documentId] },
         func: (k: 'card' | 'identity', cd: CardData, idd: IdentityData) => (k === 'card' ? window.__lwFillCard?.(cd) : window.__lwFillIdentity?.(idd)) ?? [],
         args: [kind, card, ident],
       })

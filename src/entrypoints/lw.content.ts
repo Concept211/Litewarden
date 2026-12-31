@@ -107,7 +107,9 @@ function frameShowing(url: string, w: number, h: number): HTMLIFrameElement | nu
     const r = f.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && f.src && strip(f.src) === strip(url);
   });
-  return all.sort((a, b) => Math.abs(a.clientWidth - w) + Math.abs(a.clientHeight - h) - (Math.abs(b.clientWidth - w) + Math.abs(b.clientHeight - h)))[0] ?? null;
+  const exact = all.filter((f) => f.src === url);
+  const matches = exact.length ? exact : all;
+  return matches.find((f) => f === document.activeElement) ?? matches.sort((a, b) => Math.abs(a.clientWidth - w) + Math.abs(a.clientHeight - h) - (Math.abs(b.clientWidth - w) + Math.abs(b.clientHeight - h)))[0] ?? null;
 }
 
 function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolean }) {
@@ -191,6 +193,8 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
       }
       conf = await cs('cs:hello', { top: window === window.top });
       mount();
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributeFilter: ['class', 'style', 'hidden'] });
+      document.addEventListener('transitionend', onTransitionEnd, true);
       sync();
       addEventListener('scroll', onScroll, { capture: true, passive: true });
       addEventListener('resize', onResize, { passive: true });
@@ -299,6 +303,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         ic = { btn, role, off: 0 };
         icons.set(el, ic);
       }
+      ic.role = role;
       ic.off = controlsOffset(el);
       ic.btn.classList.toggle('locked', !!conf.locked);
     }
@@ -371,6 +376,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
     // Focus and a click on the icon can both open a menu at once: only the latest one shows.
     const mine = ++menuSeq;
     await activate();
+    if (offer && !conf?.forms) return;
     closeMenu();
     // A small frame (a payment company's card box) has no room for the menu: the top page shows it beside us.
     if (offer && window !== window.top && innerHeight < 320) {
@@ -825,11 +831,15 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
         break;
       case 'open-menu': {
         const a = m.ctx ? rightClicked : document.hasFocus() ? deepActive() : null;
-        if (!(a instanceof HTMLInputElement)) break;
-        const known = icons.get(a)?.role;
-        // A card or address field (with the icon, or one the shortcut is used on) opens the cards or addresses.
-        const offer = known ? offerOf(known) : conf?.forms === false ? undefined : cardPart(a) ? 'card' : addrPart(a) && !isPassword(a) && !(isUsernameCandidate(a) && !addrPart(a)) ? 'identity' : undefined;
-        if (offer || isPassword(a) || isUsernameCandidate(a)) void openMenu(a, true, offer);
+        if (m.offer === 'card') {
+          const anchor = a instanceof HTMLElement ? a : a instanceof Element ? a.parentElement : null;
+          void openMenu(anchor ?? document.body, true, 'card');
+          break;
+        }
+        if (!(a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement)) break;
+        const known = a instanceof HTMLInputElement ? icons.get(a)?.role : undefined;
+        const offer = known ? offerOf(known) : conf?.forms === false ? undefined : cardPart(a) ? 'card' : addrPart(a) && !(a instanceof HTMLInputElement && isPassword(a)) ? 'identity' : undefined;
+        if (offer || (a instanceof HTMLInputElement && (isPassword(a) || isUsernameCandidate(a)))) void openMenu(a, true, offer);
         break;
       }
       case 'menu-up': {
@@ -903,7 +913,14 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
   const schedule = (ms = 300) => {
     if (!scanTimer) scanTimer = window.setTimeout(scan, ms);
   };
-  const mo = new MutationObserver(() => schedule(activating ? 250 : 400));
+  const containsInput = (target: EventTarget | null) => target instanceof Element && (target.localName === 'input' || !!target.shadowRoot || !!target.querySelector('input'));
+  function onTransitionEnd(e: TransitionEvent) {
+    // The scan after a class change can run before a dialog finishes fading out.
+    if (e.propertyName === 'opacity' && containsInput(e.target)) schedule(0);
+  }
+  const mo = new MutationObserver((changes) => {
+    if (!scanTimer && changes.some((m) => m.type === 'childList' || containsInput(m.target))) schedule(activating ? 250 : 400);
+  });
   mo.observe(document.documentElement, { childList: true, subtree: true });
 
   const scanStart = performance.now();
@@ -921,6 +938,7 @@ function start(ctx: { onInvalidated: (cb: () => void) => void; isInvalid: boolea
   });
   ctx.onInvalidated(() => {
     mo.disconnect();
+    document.removeEventListener('transitionend', onTransitionEnd, true);
     host?.remove();
   });
 }

@@ -14,8 +14,8 @@ no analytics, no telemetry and no ads. It talks only to the password server you 
 
 ## What Litewarden handles
 
-To do its job, Litewarden handles your password vault: logins, usernames, passwords, notes, website addresses and
-2FA secrets. The Chrome Web Store calls this "authentication information."
+To do its job, Litewarden handles your password vault: logins, usernames, passwords, notes, website addresses,
+passkeys and 2FA secrets. The Chrome Web Store calls this "authentication information."
 
 - **Your server.** The vault lives on the server you choose (your own Vaultwarden, or a Bitwarden cloud server if
   you pick one). It is end-to-end encrypted: the server only ever stores ciphertext.
@@ -35,7 +35,11 @@ To do its job, Litewarden handles your password vault: logins, usernames, passwo
     the password changed. Both stay in session memory, never on disk, and are dropped when you close the browser or
     sign out.
 
-Nothing leaves your browser except requests to your own server. If you make a secure link, whoever you give it to can
+If you turn on **Offer passkeys**, Litewarden handles website registration and sign-in requests. After you
+approve, the requesting site receives a public credential or a signed response, never your private key.
+The private key syncs to your server encrypted with your vault data.
+
+If you make a secure link, whoever you give it to can
 read what you shared, from your server, along with your account's email unless you choose to hide it.
 
 ## Network requests
@@ -46,8 +50,8 @@ other service.
 
 ## Website access
 
-Litewarden can read login forms on the sites you visit so it can fill them and offer to save new logins. It looks
-at form fields only, and only on your computer. It doesn't record, collect or send your browsing history or page
+Litewarden can read login forms on the sites you visit so it can fill them and offer to save new logins. It
+processes form fields and passkey requests on your computer. It doesn't record, collect or send your browsing history or page
 contents anywhere.
 
 ## Clipboard

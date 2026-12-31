@@ -288,6 +288,54 @@ test('update prompt: a changed password updates the server; Undo puts the old on
   await p.close();
 });
 
+test('closing a slow save removes the prompt without cancelling the requested save', async ({ ctx, sw }) => {
+  const host = `slow${RUN}`;
+  const p = await page(ctx, SAVE(host, 'login-nav.html'));
+  await expect.poll(async () => (await icons(p)).length).toBe(2);
+  await submitLogin(p, `slow-${RUN}`, 'Slow-Pa55');
+  await p.waitForURL(/welcome\.html/);
+  const f = await surface(p, 'prompt');
+  const token = new URL(f.url()).hash.slice(1);
+  const release = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<void>();
+  await ctx.route('**/api/ciphers', async (route) => {
+    pending.resolve();
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await p.waitForTimeout(500);
+    await f.getByRole('button', { name: 'Save', exact: true }).click();
+    await pending.promise;
+    await f.locator('.p-head .x').click();
+    await expect.poll(() => gone(p, 'prompt')).toBe(true);
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(async () => (await serverLogins(`${host}.save-lw.test`)).some((x) => x.username === `slow-${RUN}`)).toBe(true);
+  await expect.poll(async () => (await sw()).evaluate(async (t) => {
+    const { pendingSaves, index } = await chrome.storage.session.get(['pendingSaves', 'index']) as { pendingSaves?: Record<string, unknown>; index?: { username: string }[] };
+    return { pending: !!pendingSaves?.[t.token], saved: index?.some((i) => i.username === t.username) };
+  }, { token, username: `slow-${RUN}` })).toEqual({ pending: false, saved: true });
+  await p.close();
+  await deleteItems(new RegExp(`^${host}[.]save-lw[.]test$`));
+});
+
+test('an expired save prompt still closes with X or Not now', async ({ ctx, sw }) => {
+  for (const button of ['.p-head .x', '.p-acts .btn.sec']) {
+    const p = await page(ctx, SAVE('expired', 'login-nav.html'));
+    await expect.poll(async () => (await icons(p)).length).toBe(2);
+    await submitLogin(p, `expired-${RUN}`, 'Expired-Pa55');
+    await p.waitForURL(/welcome\.html/);
+    const f = await surface(p, 'prompt');
+    await expect(f.locator('.prompt')).toBeVisible();
+    await (await sw()).evaluate(() => chrome.storage.session.remove('pendingSaves'));
+    await f.locator(button).click();
+    await expect.poll(() => gone(p, 'prompt')).toBe(true);
+    await p.close();
+  }
+});
+
 test('never for this site: no more prompts there, listed in Settings, removable', async ({ ctx, popup }) => {
   const p = await page(ctx, SAVE('never', 'login-nav.html'));
   await expect.poll(async () => (await icons(p)).length).toBe(2); // ready, as a user would see it
@@ -295,8 +343,21 @@ test('never for this site: no more prompts there, listed in Settings, removable'
   await p.waitForURL(/welcome\.html/);
   const f = await surface(p, 'prompt');
   await p.waitForTimeout(300);
-  await f.locator('.never').click();
-  await expect(f.locator('.conf')).toContainText("Won't ask on never.save-lw.test");
+  const other = await page(ctx, C('stacked.html'));
+  await expect.poll(async () => (await icons(other)).length).toBe(2);
+  await p.bringToFront();
+  const cdp = await ctx.newCDPSession(other);
+  await cdp.send('Debugger.enable');
+  await cdp.send('Debugger.pause');
+  try {
+    await f.locator('.never').click();
+    await expect(f.locator('.conf')).toContainText("Won't ask on never.save-lw.test");
+    await f.locator('button[aria-label="Not now"]').click();
+    await expect.poll(() => gone(p, 'prompt')).toBe(true);
+  } finally {
+    await cdp.detach();
+    await other.close();
+  }
   await p.goto(SAVE('never', 'login-nav.html'));
   await expect.poll(async () => (await icons(p)).length).toBe(2); // ready, as a user would see it
   await submitLogin(p, `never2-${RUN}`, 'Never-Pa55-2');

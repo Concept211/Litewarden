@@ -57,6 +57,29 @@ test('popup frame keeps its set size (the toolbar popup sizes itself from it)', 
   await p.close();
 });
 
+test('Settings stays at the bottom of a short popup while the vault list scrolls', async ({ popup }) => {
+  const p = await popup(undefined, { theme: 'dark' });
+  await p.setViewportSize({ width: 380, height: 360 });
+  const settings = p.getByRole('button', { name: 'Settings' });
+  const list = p.locator('#list');
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  const bottom = () => p.locator('.foot').evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await bottom()).toBe(360);
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  expect(await bottom()).toBe(360);
+
+  await list.evaluate((el) => el.scrollTo(0, 0));
+  await p.getByRole('button', { name: 'Identities' }).click();
+  await expect(p.locator('#q')).toHaveAttribute('placeholder', 'Search identities');
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  expect(await bottom()).toBe(360);
+  await shot(p, 'short-popup-identities', 1);
+  await settings.click();
+  await expect(p.locator('[data-cat=appearance]')).toBeVisible();
+  await p.close();
+});
 test('settings: turn on PIN unlock', async ({ popup }) => {
   const p = await popup();
   await p.click('button[aria-label="Settings"]');

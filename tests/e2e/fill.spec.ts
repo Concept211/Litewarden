@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { CORPUS_PORT, e2eCreds } from './accounts';
 import { expect, test } from './fixtures';
 import { finishFirstRun, shot, signIn, signOut, watchErrors } from './helpers';
-import { clickIcon, createItems, deleteItems, gone, icons, surface } from './inpage-helpers';
+import { clickIcon, createItems, deleteItems, gone, icons, surface, tabIdOf } from './inpage-helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -75,6 +75,16 @@ async function page(ctx: import('@playwright/test').BrowserContext, url: string)
 async function filterRun(m: import('@playwright/test').Frame, rows: number) {
   await m.locator('.m-top input').fill(RUN);
   await expect(m.locator('.m-row')).toHaveCount(rows);
+}
+
+async function clickPaymentIcon(p: Page, frame: import('@playwright/test').Frame) {
+  const root = frame.locator('html');
+  await p.bringToFront();
+  await (await frame.frameElement()).scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await icons(p, frame)).length).toBe(1);
+  const [icon] = await icons(p, frame);
+  const rect = (await root.boundingBox())!;
+  await root.click({ position: { x: icon!.x + icon!.w / 2 - rect.x, y: icon!.y + icon!.h / 2 - rect.y } });
 }
 
 async function lock(popup: (t?: Page) => Promise<Page>) {
@@ -204,8 +214,9 @@ test("payment company's frames: the menu opens on the page beside the card box; 
   const num = p.frames().find((f) => f.url().includes('/pay-number.html'))!;
   const exp = () => p.frames().find((f) => f.url().includes('/pay-exp.html'))!;
   await expect.poll(async () => (await icons(p, num)).length).toBe(1);
-  const [ic] = await icons(p, num);
-  await p.mouse.click(ic!.x + ic!.w / 2, ic!.y + ic!.h / 2);
+  const cvc = p.frames().find((f) => f.url().includes('/pay-cvc.html'))!;
+  await expect.poll(async () => (await icons(p, exp())).length).toBe(1);
+  await clickPaymentIcon(p, cvc);
   const m = await surface(p, 'menu');
   // The menu is the top page's, not squeezed into the 40 px frame.
   expect(m.parentFrame()).toBe(p.mainFrame());
@@ -232,21 +243,71 @@ test("payment company's frames: the menu opens on the page beside the card box; 
   await m.locator('.m-ask-acts .btn').last().press('Enter');
   await expect(num.locator('#n')).toHaveValue('4242424242424242');
   await expect(exp().locator('#e')).toHaveValue('08 / 31');
-  await expect(exp().locator('#c')).toHaveValue('123');
+  await expect(cvc.locator('#c')).toHaveValue('123');
   await expect.poll(() => gone(p, 'menu')).toBe(true);
 
   // Remembered for this shop: the next fill doesn't ask.
   await p.reload();
   const num2 = p.frames().find((f) => f.url().includes('/pay-number.html'))!;
-  await expect.poll(async () => (await icons(p, num2)).length).toBe(1);
-  const [ic2] = await icons(p, num2);
-  await p.mouse.click(ic2!.x + ic2!.w / 2, ic2!.y + ic2!.h / 2);
+  await clickPaymentIcon(p, num2);
   const m2 = await surface(p, 'menu');
   await filterRun(m2, 2);
   await m2.locator('.m-top input').press('Enter');
   await expect(num2.locator('#n')).toHaveValue('4242424242424242');
   await expect(m2.locator('.m-ask')).toHaveCount(0);
   await p.close();
+});
+
+test('right-clicking the checkout page offers saved cards even with field icons off', async ({ ctx, sw, popup }) => {
+  const settings = await popup();
+  await settings.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', data: { fieldIcon: false } }));
+  try {
+    const p = await page(ctx, C('checkout-split.html'));
+    await p.locator('header').click({ button: 'right' });
+    await p.keyboard.press('Escape');
+    const tabId = await tabIdOf(sw, p);
+    // Chromium owns the native menu. Verify its registration, then deliver its click message.
+    await (await sw()).evaluate(async (id) => {
+      await chrome.contextMenus.update('fill-card', {});
+      await chrome.tabs.sendMessage(id, { lw: 'open-menu', ctx: true, offer: 'card' }, { frameId: 0 });
+    }, tabId);
+    const m = await surface(p, 'menu');
+    await filterRun(m, 2);
+    await m.locator('.m-top input').press('Enter');
+    await expect(p.locator('#n')).toHaveValue('4242424242424242');
+    await expect(p.locator('#v')).toHaveValue('123');
+    await p.close();
+  } finally {
+    await settings.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', data: { fieldIcon: true } }));
+    await settings.close();
+  }
+});
+
+test('fill a card from its toolbar item after confirming the payment frames', async ({ ctx, popup }) => {
+  const p = await page(ctx, C('checkout-frames.html'));
+  const item = await popup(p);
+  await item.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', data: { cardFrames: {}, fillCardCode: false } }));
+  try {
+    await item.locator('#q').fill(`${RUN} Visa`);
+    await item.locator('.row', { hasText: `${RUN} Visa` }).click();
+    await item.getByRole('button', { name: /Fill card on/ }).click();
+    const ask = item.getByRole('dialog', { name: 'Confirm fill' });
+    await expect(ask).toContainText('frames.example-lw.test');
+    const number = p.frameLocator('#fn').locator('#n');
+    await expect(number).toHaveValue('');
+    await ask.getByRole('button', { name: 'Allow and fill' }).click();
+    await expect(number).toHaveValue('4242424242424242');
+    await expect(p.locator('#first')).toHaveValue('Alex');
+    await expect(p.locator('#last')).toHaveValue('Rivera');
+    await expect(p.locator('#recipient')).toHaveValue('');
+    await expect(p.frameLocator('#fe').locator('#e')).toHaveValue('08 / 31');
+    await expect(p.frameLocator('#fc').locator('#c')).toHaveValue('');
+  } finally {
+    const settings = await popup(p);
+    await settings.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', data: { cardFrames: {}, fillCardCode: true } }));
+    await settings.close();
+    await p.close();
+  }
 });
 
 test('PIN in the locked menu: a wrong PIN says the tries left; the right one unlocks and fills the one login', async ({ ctx, popup }) => {

@@ -27,6 +27,7 @@ import {
   Grid3x3,
   Info,
   Keyboard,
+  KeyRound,
   List,
   Lock,
   LogOut,
@@ -343,6 +344,9 @@ export function SettingsView({
         </Row>
         <Row icon={<MousePointerClick />} title="Open the menu when a field gets focus" desc="Off: the menu opens only from the icon or Alt+Shift+L.">
           <Switch on={s.menuOnFocus} label="Open the menu when a field gets focus" onChange={(v) => void save({ menuOnFocus: v }, v ? 'Turned on' : 'Turned off')} />
+        </Row>
+        <Row icon={<KeyRound />} title="Offer passkeys" desc="Save and use website passkeys in your vault. You can still choose the browser or a security key.">
+          <Switch on={s.passkeys} label="Offer passkeys" onChange={(v) => void save({ passkeys: v }, 'Reload open sites to apply')} />
         </Row>
         <Row icon={<Save />} title="Offer to save logins" desc="After you sign in with a new login or a changed password.">
           <Switch on={s.savePrompt} label="Offer to save logins" onChange={(v) => void save({ savePrompt: v }, v ? 'Turned on' : 'Turned off')} />

@@ -102,6 +102,7 @@ export function ItemView({
   const [err, setErr] = useState<string | null>(null);
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'delete' | 'discard' | 'site' | null>(null);
+  const [paymentFrames, setPaymentFrames] = useState<string[]>([]);
   const [code, setCode] = useState('');
   const [secs, setSecs] = useState(secondsRemaining());
   const { toast, show, hide } = useToast();
@@ -194,14 +195,21 @@ export function ItemView({
   async function fill(force = false) {
     if (!tab || !id) return;
     try {
-      const r = await send('fill', { tabId: tab.id, id, force });
+      const card = detail?.item.type === CipherType.Card;
+      const r = card
+        ? await send('fillSavedForm', { tabId: tab.id, pageUrl: tab.url, id, approvedOrigins: force ? paymentFrames : [] })
+        : await send('fill', { tabId: tab.id, id, force });
+      if (card && r.outcome === 'confirm-frame' && r.frameOrigins?.length) {
+        setPaymentFrames(r.frameOrigins);
+        return setSheet('site');
+      }
       if (r.outcome === 'confirm-site') return setSheet('site');
       setSheet(null);
       if (r.outcome === 'confirm-frame') return show('The form is inside a frame from another site. Fill it from the main list to confirm.');
       if (r.outcome === 'blocked-page') return show("Litewarden can't fill on this page.");
-      if (r.outcome === 'no-fields') return show('No login form found on this page. Use the copy buttons instead.');
+      if (r.outcome === 'no-fields') return show(card ? 'No card fields found on this page.' : 'No login form found on this page. Use the copy buttons instead.');
       if (r.outcome === 'reprompt') return show('Type your master password first.');
-      if (b.popout) return show(`Filled ${detail?.item.login?.username ?? ''}`);
+      if (b.popout) return show(card ? 'Card filled' : `Filled ${detail?.item.login?.username ?? ''}`);
       window.close();
     } catch (e) {
       show((e as RemoteError).message);
@@ -381,7 +389,7 @@ export function ItemView({
     const noun = wallet ? 'wallet' : (NOUN[it.type] ?? 'item');
     const unlock = () => void load(it.id);
     const meta = [detail!.folderName ? `Folder: ${detail!.folderName}` : 'No folder', detail!.revisionDate && `Edited ${fmtDate(detail!.revisionDate)}`, detail!.creationDate && `Created ${fmtDate(detail!.creationDate)}`].filter(Boolean).join(' · ');
-    const canFill = isLogin && !locked && !!tab && !!tabHost;
+    const canFill = (isLogin || (it.type === CipherType.Card && b.settings.fillForms)) && !locked && !!tab && !!tabHost;
     const go = l ? launchUrl(l.uris)?.hostname.replace(/^www\./, '') : undefined;
     return (
       <div class="scr item">
@@ -528,7 +536,7 @@ export function ItemView({
           <div class="dock">
             <button class="btn wide" onClick={() => fill()}>
               <CornerDownLeft />
-              Fill on {tabHost}
+              {it.type === CipherType.Card ? 'Fill card on' : 'Fill on'} {tabHost}
             </button>
           </div>
         )}
@@ -542,7 +550,9 @@ export function ItemView({
                 </b>
               </div>
               <p>
-                This login is saved for {l?.uris[0] ? <Site host={host(l.uris[0].uri)} /> : 'another site'}, not <Site host={tabHost} />.
+                {it.type === CipherType.Card
+                  ? `The payment fields are hosted by ${paymentFrames.join(', ')}. Allow this shop to fill cards there?`
+                  : <>This login is saved for {l?.uris[0] ? <Site host={host(l.uris[0].uri)} /> : 'another site'}, not <Site host={tabHost} />.</>}
               </p>
               {go ? (
                 <div class="c-actions stack">
@@ -558,7 +568,7 @@ export function ItemView({
                 <div class="c-actions">
                   <button onClick={() => setSheet(null)}>Cancel</button>
                   <button class="c-ok" onClick={() => fill(true)}>
-                    Fill anyway
+                    {it.type === CipherType.Card ? 'Allow and fill' : 'Fill anyway'}
                   </button>
                 </div>
               )}

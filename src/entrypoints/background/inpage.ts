@@ -14,6 +14,7 @@ import { copySecret } from './clipboard';
 import { fillForm, fillFrame } from './fill';
 import { forgetGenerated, generatedPassword, keepGenerated, missedFor } from './generated';
 import { isKnown, openSignIn, refreshKnown, sealSignIn } from './known';
+import { choosePasskey, passkeyOffered } from './passkeys';
 import * as S from './session';
 import { forgetTotpTab, onUnlockedTotp, openTotpSurface, twofaCs } from './twofa';
 
@@ -94,7 +95,8 @@ async function menuData(t: string, sender: chrome.runtime.MessageSender): Promis
   const [st, { index }, { recent }, { account }, settings] = await Promise.all([S.state(), mem.get('index'), local.get('recent'), local.get('account'), getSettings()]);
   const offer: MenuData['offer'] = s.offer ?? 'login';
   const gen = s.gen ? { ...s.gen, options: settings.gen } : null;
-  const base = { site: siteName(hostOf(s.url)), server: account?.server ?? null, theme: settings.theme, totp: {}, offer, pin: st.pinEnabled && settings.pinInMenu, gen, missed: null as MenuData['missed'] };
+  const passkey = offer === 'login' && s.frameId === 0 && passkeyOffered(s.tabId, s.url);
+  const base = { site: siteName(hostOf(s.url)), server: account?.server ?? null, theme: settings.theme, totp: {}, offer, passkey, pin: st.pinEnabled && settings.pinInMenu, gen, missed: null as MenuData['missed'] };
   if (st.status !== 'unlocked' || !index) return { ...base, status: st.status, items: [] };
   if (s.gen) base.missed = await missedFor(s.url).catch(() => null);
   // A box that wants a new password: saved ones don't go there.
@@ -119,9 +121,9 @@ async function menuData(t: string, sender: chrome.runtime.MessageSender): Promis
   return { ...base, status: 'unlocked', items, totp: secrets };
 }
 
-async function menuFill(t: string, id: string, force: boolean, stay: boolean, sender: chrome.runtime.MessageSender) {
+async function menuFill(t: string, id: string, force: boolean, stay: boolean, sender: chrome.runtime.MessageSender, approvedOrigins?: string[]) {
   const s = await surface(t, sender);
-  const r = s.offer ? await formFill(s, id, force) : await fillFrame(s.tabId, s.frameId, s.url, id, force);
+  const r = s.offer ? await formFill(s.tabId, id, approvedOrigins) : await fillFrame(s.tabId, s.frameId, s.url, id, force);
   if (r.outcome !== 'filled') return r;
   if (!stay) {
     await toCs(s, { lw: 'close', token: t });
@@ -135,12 +137,15 @@ async function menuFill(t: string, id: string, force: boolean, stay: boolean, se
 }
 
 /** A card or address from the menu. Payment frames from other origins: asked once per shop, then remembered. */
-async function formFill(s: Surface, id: string, force: boolean) {
-  const shop = hostOf((await chrome.tabs.get(s.tabId)).url ?? '');
+export async function formFill(tabId: number, id: string, approvedOrigins: string[] = [], pageUrl?: string): Promise<Api['fillSavedForm'][1]> {
+  const url = (await chrome.tabs.get(tabId)).url;
+  if (!url || !/^https?:\/\//i.test(url) || (pageUrl && new URL(pageUrl).origin !== new URL(url).origin)) return { outcome: 'blocked-page' };
+  const shop = hostOf(url);
   const settings = await getSettings();
-  const allowed = settings.askFrames ? (settings.cardFrames[shop] ?? []) : ['*'];
-  const r = await fillForm(s.tabId, id, allowed, force || allowed[0] === '*');
-  if (r.outcome === 'filled' && force && r.frameOrigins?.length) {
+  if (!settings.fillForms) throw new S.UserError('Cards and addresses on forms are turned off in Settings.');
+  const allowed = [...(settings.cardFrames[shop] ?? []), ...approvedOrigins];
+  const r = await fillForm(tabId, url, id, allowed, !settings.askFrames);
+  if (r.outcome === 'filled' && approvedOrigins.length && r.frameOrigins?.length) {
     const now = await getSettings();
     const mine = new Set([...(now.cardFrames[shop] ?? []), ...r.frameOrigins]);
     await patchSettings({ cardFrames: { ...now.cardFrames, [shop]: [...mine] } });
@@ -184,7 +189,7 @@ async function menuMissed(t: string, id: string, act: Api['menuMissed'][0]['act'
   const logins = (index ?? []).filter((it) => it.type === 1 && it.uris.length && matchesPage(it.uris, s.url));
   const one = logins.length === 1 ? logins[0]! : null;
   const p = token();
-  await setPending(p, { tabId: s.tabId, url: s.url, username: one?.username ?? '', password, current: null, signIn: false, kind: one ? 'update' : 'save', itemId: one?.id ?? null, created: Date.now(), state: 'ask' });
+  await setPending(p, { tabId: s.tabId, url: s.url, username: one?.username ?? '', password, current: null, signIn: false, kind: one ? 'update' : 'save', itemId: one?.id ?? null, created: Date.now(), state: 'ask' }, 'create');
   await toCs(s, { lw: 'close', token: t });
   await dropSurface(t);
   void deliverPrompt(s.tabId, p);
@@ -208,9 +213,11 @@ async function pendings() {
   return live;
 }
 
-async function setPending(t: string, p: PendingSave | null) {
+async function setPending(t: string, p: PendingSave | null, mode: 'create' | 'update' = 'update') {
   await serial(async () => {
     const all = await pendings();
+    // A slow save or undo must not put a dismissed login back in session storage.
+    if (p && mode === 'update' && !all[t]) return;
     if (p) all[t] = p;
     else delete all[t];
     await mem.set({ pendingSaves: all });
@@ -288,7 +295,7 @@ async function submitted(c: Captured, sender: chrome.runtime.MessageSender): Pro
       return answer(t, sender);
     }
   }
-  await setPending(t, { tabId, url, username: c.username, password: c.password, current: c.current, signIn, kind: d.kind, itemId: d.itemId, created: Date.now(), state: 'ask' });
+  await setPending(t, { tabId, url, username: c.username, password: c.password, current: c.current, signIn, kind: d.kind, itemId: d.itemId, created: Date.now(), state: 'ask' }, 'create');
   // The list was finished while this was being decided and stored: nothing else would look at it again.
   if (d.kind === 'locked' && (await mem.get('index')).index) void recheckSaves().catch(() => {});
   // A submit that navigates may already have replaced the page by now: deliver to whatever page the tab shows.
@@ -336,11 +343,6 @@ async function promptActNow(a: Api['promptAct'][0], sender: chrome.runtime.Messa
   if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError('This prompt has expired.');
   const host = hostOf(p.url);
   try {
-    if (a.act === 'notnow') {
-      await setPending(a.token, null);
-      await closePrompt(a.token, p.tabId);
-      return { ...(await basicData(p)), state: 'ask' };
-    }
     if (a.act === 'unlock') {
       await openPopup();
       return promptData(a.token);
@@ -364,7 +366,7 @@ async function promptActNow(a: Api['promptAct'][0], sender: chrome.runtime.Messa
       await setPending(a.token, { ...p, state: 'ask', undo: null });
       return promptData(a.token);
     }
-    // save / update
+    if (a.act !== 'save') throw new S.UserError('Unknown save prompt action.');
     const username = (a.username ?? p.username).trim();
     const password = a.password ?? p.password;
     if (!password) return promptData(a.token, 'The password is empty.');
@@ -386,13 +388,8 @@ async function promptActNow(a: Api['promptAct'][0], sender: chrome.runtime.Messa
   }
 }
 
-async function basicData(p: PendingSave): Promise<PromptData> {
-  return { kind: p.kind, state: p.state, site: siteName(hostOf(p.url)), username: p.username, password: p.password, itemName: null, folders: [], theme: (await getSettings()).theme, server: (await local.get('account')).account?.server ?? null };
-}
-
 async function closePrompt(t: string, tabId: number) {
-  const all = await surfaces();
-  for (const [k, s] of Object.entries(all)) if (s.kind === 'prompt' && s.tabId === tabId && k === t) await toCs(s, { lw: 'close', token: k });
+  await setPending(t, null);
   await toCs({ tabId, frameId: 0 }, { lw: 'close', token: t });
   await dropSurface(t);
 }
@@ -472,7 +469,7 @@ async function settleQuiet() {
       delete all[t];
     });
     if (!mine) continue;
-    await setPending(t, { tabId, url: s.url, username: s.username, password: s.password, current: null, signIn: !mine.landed, ...d, created: Date.now(), state: 'ask' });
+    await setPending(t, { tabId, url: s.url, username: s.username, password: s.password, current: null, signIn: !mine.landed, ...d, created: Date.now(), state: 'ask' }, 'create');
     void deliverPrompt(tabId, t);
   }
 }
@@ -494,7 +491,6 @@ async function recheckSaves() {
     // Answered while this was deciding: leave it.
     if (acting.has(t) || (await pendings())[t]?.state !== 'ask') continue;
     if (!d) {
-      await setPending(t, null);
       await closePrompt(t, p.tabId);
       continue;
     }
@@ -532,7 +528,8 @@ export async function startTeach(tabId: number): Promise<{ ok: boolean }> {
 export async function patchSettings(patch: Partial<Settings>) {
   const { settings } = await local.get('settings');
   await local.set({ settings: { ...settings, ...patch } });
-  await refreshAll();
+  // Save exclusions are checked by the worker. They must not wait for unrelated tabs to respond.
+  if ('fieldIcon' in patch || 'iconOffSites' in patch) await refreshAll();
 }
 
 /** Tell every tab's content script to re-read its settings (icon on/off, rules). Rare: only on changes. */
@@ -560,11 +557,18 @@ export async function openPopup() {
 
 // ---------- message handlers ----------
 
-type ExtHandlers = { [K in 'menuData' | 'menuFill' | 'menuGenFill' | 'menuMissed' | 'menuUnlock' | 'surfaceAct' | 'promptData' | 'promptAct' | 'teachData' | 'teachAct' | 'startTeach' | 'openPopup' | 'siteRules' | 'removeRule']: (data: Api[K][0], sender: chrome.runtime.MessageSender) => Promise<Api[K][1]> };
+type ExtHandlers = { [K in 'menuData' | 'menuPasskey' | 'menuFill' | 'menuGenFill' | 'menuMissed' | 'menuUnlock' | 'surfaceAct' | 'promptData' | 'promptDismiss' | 'promptAct' | 'teachData' | 'teachAct' | 'startTeach' | 'openPopup' | 'siteRules' | 'removeRule']: (data: Api[K][0], sender: chrome.runtime.MessageSender) => Promise<Api[K][1]> };
 
 export const inpageHandlers: ExtHandlers = {
   menuData: ({ token: t }, sender) => menuData(t, sender),
-  menuFill: ({ token: t, id, force, stay }, sender) => menuFill(t, id, !!force, !!stay, sender),
+  menuPasskey: async ({ token: t }, sender) => {
+    const s = await surface(t, sender);
+    if (s.kind !== 'menu' || s.frameId !== 0) throw new S.UserError('Open the login menu on the requesting page.');
+    await choosePasskey(s.tabId, s.url);
+    await toCs(s, { lw: 'close', token: t });
+    await dropSurface(t);
+  },
+  menuFill: ({ token: t, id, force, stay, approvedOrigins }, sender) => menuFill(t, id, !!force, !!stay, sender, approvedOrigins),
   menuGenFill: ({ token: t, password }, sender) => menuGenFill(t, password, sender),
   menuMissed: ({ token: t, id, act }, sender) => menuMissed(t, id, act, sender),
   menuUnlock: ({ token: t, pin }, sender) => menuUnlock(t, pin, sender),
@@ -583,6 +587,14 @@ export const inpageHandlers: ExtHandlers = {
     const p = (await pendings())[t];
     if (!p || (sender.tab?.id != null && sender.tab.id !== p.tabId)) throw new S.UserError('This prompt has expired.');
     return promptData(t);
+  },
+  promptDismiss: async ({ token: t }, sender) => {
+    const tabId = sender.tab?.id;
+    if (tabId == null) return;
+    // The card can outlive its pending record. Only dismiss a surface in the sender's own tab.
+    const [p, s] = await Promise.all([pendings(), surfaces()]);
+    if ((p[t] && p[t].tabId !== tabId) || (s[t] && (s[t].tabId !== tabId || s[t].kind !== 'prompt'))) return;
+    await closePrompt(t, tabId);
   },
   promptAct: (a, sender) => promptAct(a, sender),
   teachData: async ({ token: t }, sender) => {
@@ -711,12 +723,9 @@ export const csHandlers: CsHandlers = {
     return { show: p?.tabId === tabId && p.state === 'ask' };
   },
   'cs:closed': async ({ token: t }, sender) => {
+    // Navigation keeps a pending save for the next page.
     const s = (await surfaces())[t];
     if (s && s.tabId === sender.tab!.id) await dropSurface(t);
-    const p = (await pendings())[t];
-    // A prompt closed by the page going away stays pending (it shows again on the next page); one the user
-    // dismissed is answered through promptAct.
-    void p;
   },
 };
 
@@ -749,8 +758,8 @@ export async function openMenuCommand() {
 }
 
 /** "Fill with Litewarden" on a field's right-click menu: the menu opens on that field, in its frame. */
-export async function openMenuAt(tabId: number, frameId: number) {
-  await chrome.tabs.sendMessage(tabId, { lw: 'open-menu', ctx: true } satisfies ToCs, { frameId }).catch(() => {});
+export async function openMenuAt(tabId: number, frameId: number, offer?: 'card') {
+  await chrome.tabs.sendMessage(tabId, { lw: 'open-menu', ctx: true, offer } satisfies ToCs, { frameId }).catch(() => {});
 }
 
 /** A page finished loading in a tab with an unanswered save prompt (the form submit navigated): show it there. */

@@ -172,3 +172,41 @@ test('content scripts cannot read storage; the disk mirror of the session is sea
   await p.close();
   await page.close();
 });
+
+test('reloading the extension restores an opted-in vault but not a manual lock', async ({ ctx, extId, popup }) => {
+  await signOut(popup);
+  const p = await popup();
+  await signIn(p, creds.main.email, creds.main.password);
+  await finishFirstRun(p);
+  await send(p, 'setSettings', { lockMinutes: 0, lockOnClose: false });
+  await p.close();
+
+  const extensions = await ctx.newPage();
+  await extensions.goto('chrome://extensions/');
+  // --load-extension permits the first load, but Chrome disables a reload without developer mode.
+  const devMode = extensions.locator('#devMode');
+  if (await devMode.getAttribute('aria-pressed') !== 'true') await devMode.click();
+  const cdp = await ctx.newCDPSession(extensions);
+  const workerId = async () => (await cdp.send('Target.getTargets')).targetInfos
+    .find((t) => t.type === 'service_worker' && t.url.startsWith(`chrome-extension://${extId}/`))?.targetId;
+  const reload = async () => {
+    const before = await workerId();
+    await extensions.locator(`extensions-item[id="${extId}"] #dev-reload-button`).click();
+    await expect.poll(async () => {
+      const after = await workerId();
+      return !!after && after !== before;
+    }).toBe(true);
+    return popup(undefined, { resume: true });
+  };
+  const restored = await reload();
+  await expect(restored.locator('#list .row').first()).toBeVisible();
+  await restored.getByRole('button', { name: 'Lock', exact: true }).click();
+  await expect(restored.locator('#pw')).toBeVisible();
+  await restored.close();
+
+  const locked = await reload();
+  await expect(locked.locator('#pw')).toBeVisible();
+  await expect(locked.locator('#list')).toHaveCount(0);
+  await locked.close();
+  await extensions.close();
+});

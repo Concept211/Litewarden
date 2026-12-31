@@ -55,6 +55,7 @@ export interface Settings {
   iconOffSites: string[];
   /** Open the in-page menu when a login field gets focus. Off: only the icon or Alt+Shift+L open it. */
   menuOnFocus: boolean;
+  passkeys: boolean;
   /** Offer to save new logins and changed passwords after a form is submitted. */
   savePrompt: boolean;
   /** Hostnames where Litewarden never offers to save. */
@@ -92,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fieldIcon: true,
   iconOffSites: [],
   menuOnFocus: false,
+  passkeys: false,
   savePrompt: true,
   neverSaveSites: [],
   totpPrompt: true,
