@@ -17,7 +17,7 @@ import { tidyPaste } from '../../ui/paste';
 
 tidyPaste();
 
-type Act = 'save' | 'notnow' | 'never' | 'undo' | 'unlock';
+type Act = 'save' | 'never' | 'undo' | 'unlock';
 
 function Prompt() {
   const { token, bar } = useHash();
@@ -49,20 +49,24 @@ function Prompt() {
     return () => chrome.storage.onChanged.removeListener(on);
   }, [token]);
 
-  useAutoSize(token, !!d);
+  useAutoSize(token, !!d || !!err);
+
+  // Dismissing doesn't change the vault. It must work even during a save or before the click guard settles.
+  const close = () => void send('promptDismiss', { token }).catch((e: RemoteError) => setErr(e.message));
+  const dismissClick = (e: MouseEvent) => { if (e.isTrusted) close(); };
 
   // A saved / never confirmation goes away by itself after a few seconds, unless the user starts something
   // (Undo): act() cancels it at once, so a slow server can't let the timer close the card mid-Undo.
   const dismiss = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (d?.state !== 'saved' && d?.state !== 'never') return;
-    const h = setTimeout(() => void send('promptAct', { token, act: 'notnow' }).catch(() => {}), 8000);
+    const h = setTimeout(close, 8000);
     dismiss.current = h;
     return () => {
       clearTimeout(h);
       if (dismiss.current === h) dismiss.current = null;
     };
-  }, [d?.state]);
+  }, [token, d?.state]);
 
   async function act(a: Act, ev: { isTrusted: boolean; type: string }) {
     if (busy || !can(ev)) return;
@@ -72,8 +76,7 @@ function Prompt() {
     dismiss.current = null;
     setBusy(a);
     try {
-      const r = await send('promptAct', { token, act: a, username: user, password: pw, folderId: folder || null });
-      if (a !== 'notnow') take(r);
+      take(await send('promptAct', { token, act: a, ...(a === 'save' ? { username: user, password: pw, folderId: folder || null } : {}) }));
     } catch (e) {
       setErr((e as RemoteError).message);
     } finally {
@@ -83,22 +86,22 @@ function Prompt() {
 
   // Esc anywhere in the frame (focus may be on <body>).
   useEffect(() => {
-    const on = (e: KeyboardEvent) => e.key === 'Escape' && void send('promptAct', { token, act: 'notnow' }).catch(() => {});
+    const on = (e: KeyboardEvent) => e.isTrusted && e.key === 'Escape' && close();
     document.addEventListener('keydown', on);
     return () => document.removeEventListener('keydown', on);
   }, [token]);
-  if (!d) return <div ref={root}>{err && <div class="conf"><div class="t"><b>{err}</b></div></div>}</div>;
+  const X_ = (
+    <button class="ib x" aria-label="Not now" title="Not now (Esc)" onClick={dismissClick}>
+      <X />
+    </button>
+  );
+  if (!d) return <div ref={root}>{err && <div class="conf"><div class="t"><b>{err}</b></div>{X_}</div>}</div>;
 
   const upd = d.kind === 'update';
   const locked = d.kind === 'locked';
   const title = upd ? `Update password for ${d.username || 'this login'}?` : locked ? `New login for ${d.site}?` : `Save login for ${d.site}?`;
   const site = <Site host={d.site} />;
   const heading = upd ? title : <>{locked ? 'New' : 'Save'} login for {site}?</>;
-  const X_ = (
-    <button class="ib x" aria-label="Not now" title="Not now (Esc)" onClick={(e) => void act('notnow', e)}>
-      <X />
-    </button>
-  );
 
   if (d.state === 'saved' || d.state === 'never') {
     const never = d.state === 'never';
@@ -220,7 +223,7 @@ function Prompt() {
           <button class="never" onClick={(e) => void act('never', e)}>
             Never for this site
           </button>
-          <button class="btn sec" onClick={(e) => void act('notnow', e)}>
+          <button class="btn sec" onClick={dismissClick}>
             Not now
           </button>
           <button class="btn" disabled={!!busy} onClick={(e) => void act(primaryAct, e)}>

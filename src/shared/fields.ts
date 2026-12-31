@@ -21,12 +21,12 @@ export function inputs(root: Document | ShadowRoot | Element = document, out: HT
   return out;
 }
 
-export function visible(el: HTMLInputElement): boolean {
-  if (!el.isConnected || el.disabled || el.readOnly || el.type === 'hidden') return false;
+export function visible(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): boolean {
+  if (!el.isConnected || el.disabled || ('readOnly' in el && el.readOnly) || el.type === 'hidden') return false;
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return false;
-  const cs = getComputedStyle(el);
-  return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05;
+  // A transparent dialog still gives its fields normal boxes and a computed opacity of 1.
+  return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && Number(getComputedStyle(el).opacity) > 0.05;
 }
 
 export function isPassword(el: HTMLInputElement): boolean {

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Turn an edited item back into a server request. Starts from the stored (encrypted) cipher and only replaces what
-// the editor changed, so anything Litewarden doesn't edit (passkeys, attachments, SSH keys, and any part a caller
-// leaves out of the draft) goes back to the server untouched.
+// Start from the stored (encrypted) cipher and only replace the parts being edited.
 import type { Cipher } from './api';
 import { b64encode, buf, utf8 } from './bytes';
 import { cardLabel } from './cards';
@@ -72,15 +70,21 @@ export interface EncryptOptions {
   now?: Date;
 }
 
+/** A revision-checked write, including encrypted fields that aren't part of the edit. */
+export function cipherWriteBody({ original, encryptedFor }: EncryptOptions): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...original, encryptedFor, lastKnownRevisionDate: original?.revisionDate ?? null };
+  // Read-only server fields never go back.
+  for (const k of ['id', 'object', 'revisionDate', 'creationDate', 'deletedDate', 'edit', 'viewPassword', 'manage', 'permissions', 'attachments', 'collectionIds', 'organizationUseTotp', 'data']) delete body[k];
+  return body;
+}
+
 export async function encryptDraft(c: Crypto, d: Draft, keys: Keys, o: EncryptOptions): Promise<Record<string, unknown>> {
   const orig = o.original;
   const key = orig ? await cipherKey(c, orig, keys) : keys.userKey;
   const e = (v: string | null | undefined) => (blank(v) == null ? Promise.resolve(null) : c.encryptString(v as string, key));
   const now = (o.now ?? new Date()).toISOString();
 
-  const body: Record<string, unknown> = {
-    // Pass-through first: fields, passwordHistory, card, identity, secureNote, sshKey, reprompt, key...
-    ...(orig ?? {}),
+  const body = Object.assign(cipherWriteBody(o), {
     type: d.type,
     organizationId: orig?.organizationId ?? null,
     folderId: d.folderId,
@@ -89,11 +93,7 @@ export async function encryptDraft(c: Crypto, d: Draft, keys: Keys, o: EncryptOp
     key: orig?.key ?? null,
     name: await c.encryptString(d.name.trim(), key),
     notes: await e(d.notes),
-    encryptedFor: o.encryptedFor,
-    lastKnownRevisionDate: orig?.revisionDate ?? null,
-  };
-  // Read-only server fields never go back.
-  for (const k of ['id', 'object', 'revisionDate', 'creationDate', 'deletedDate', 'edit', 'viewPassword', 'manage', 'permissions', 'attachments', 'collectionIds', 'organizationUseTotp', 'data']) delete body[k];
+  });
 
   if (d.type === CipherType.Login) {
     const l = d.login ?? { username: null, password: null, totp: null, uris: [] };

@@ -178,6 +178,7 @@ A build loaded this way doesn't update itself. Pull and rebuild to get new versi
 | Anywhere in Chrome | Ctrl+Shift+L | Open Litewarden with search ready |
 | In a login, card or address field | Alt+Shift+L | Open the in-page menu |
 | In a login, card or address field | Right-click, Fill with Litewarden | Open the in-page menu |
+| On a checkout page or payment field | Right-click, Fill with a saved card… | Choose a card to fill. You can also open a card in the toolbar popup and click **Fill card on**. |
 | Any page, or the toolbar button | Right-click, Show Litewarden icons in fields | Hide or show the field icons (handy for screenshots) |
 | In-page menu, locked | the 6 PIN digits | Unlock (and fill, when the site has one login) |
 | In-page menu, locked without a PIN | Enter | Open the popup to unlock |
@@ -229,7 +230,15 @@ decrypts single items only when you open or fill them.
 
 **Passkeys, cards and identities?** Cards, identities, secure notes, crypto wallets and custom fields can be created
 and edited in the popup, and the menu in a card or address field fills cards and addresses into checkout and
-shipping forms. Passkeys and SSH keys aren't supported yet.
+shipping forms. SSH keys aren't supported yet.
+
+Turn on **Settings → Autofill → Offer passkeys** to save website passkeys on new or existing logins.
+Reload any open sites after changing this setting. Approve each request in the separate Litewarden
+window after checking the site shown there.
+For sites that offer passkeys in a username field, open the field menu and pick **Use a passkey**.
+Choose **Use browser instead** for a phone, hardware key or another provider. Litewarden handles ES256
+passkeys on secure top-level pages; unsupported requests go to the browser. This doesn't change how you
+sign in to Vaultwarden itself.
 
 **Where do the coin logos come from?** They're the network logos from [web3icons](https://github.com/0xa3k5/web3icons)
 (MIT license), bundled with the extension, so showing them never contacts anyone. The logos belong to their

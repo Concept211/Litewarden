@@ -54,6 +54,7 @@ export interface Api {
   getTotpSecrets: [{ ids: string[] }, Record<string, string>];
   clipboardCopied: [{ seconds?: number; hash?: string }, void];
   fill: [{ tabId: number; id: string; force?: boolean; allowFrame?: boolean }, FillResult];
+  fillSavedForm: [{ tabId: number; id: string; pageUrl: string; approvedOrigins?: string[] }, FillResult];
   /** Open the login's site in a new tab (next to `tabId`) and fill it once the sign-in form shows up. */
   launch: [{ id: string; tabId?: number }, { host: string }];
   matchTab: [{ tabId: number; url: string }, { ids: string[]; items: import('./store').IndexItem[] }];
@@ -79,8 +80,9 @@ export interface Api {
   liveState: [void, import('./store').LiveState];
   // ----- in-page surfaces (menu, save prompt, teach panel): extension pages framed into a site -----
   menuData: [{ token: string }, MenuData];
+  menuPasskey: [{ token: string }, void];
   /** `stay`: keep the menu open after filling (it shows "Unlocked and filled", then closes itself). */
-  menuFill: [{ token: string; id: string; force?: boolean; stay?: boolean }, FillResult];
+  menuFill: [{ token: string; id: string; force?: boolean; stay?: boolean; approvedOrigins?: string[] }, FillResult];
   /** Fill the page's box with a password the menu generated. It's kept (encrypted) first. */
   menuGenFill: [{ token: string; password: string }, { filled: number }];
   /** A generated password no login holds yet: put it in the box again, offer to save it, or let it go. */
@@ -90,7 +92,8 @@ export interface Api {
   /** Menu / prompt / panel tells its content script something (natural size, close, start teaching, hide here). */
   surfaceAct: [{ token: string; act: 'size' | 'close' | 'teach' | 'hide'; w?: number; h?: number }, void];
   promptData: [{ token: string }, PromptData];
-  promptAct: [{ token: string; act: 'save' | 'notnow' | 'never' | 'undo' | 'unlock'; username?: string; password?: string; folderId?: string | null }, PromptData];
+  promptDismiss: [{ token: string }, void];
+  promptAct: [{ token: string; act: 'save' | 'never' | 'undo' | 'unlock'; username?: string; password?: string; folderId?: string | null }, PromptData];
   teachData: [{ token: string }, { site: string; server: string | null; state: TeachState }];
   teachAct: [{ token: string; act: 'back' | 'save' | 'cancel' | 'undo' | 'done' }, void];
   /** From the popup: start "teach this site" on the page. */
@@ -122,6 +125,7 @@ export interface ShareUpload {
 
 export interface MenuData {
   status: Status;
+  passkey: boolean;
   /** Locked: the menu may take the PIN itself. */
   pin: boolean;
   /** What the menu lists: the site's logins, or all cards / identities on a checkout or address form. */
@@ -209,7 +213,7 @@ export type ToCs =
   | { lw: 'size'; token: string; w?: number; h: number }
   | { lw: 'close'; token: string }
   /** Alt+Shift+L opens on the focused field; `ctx` (the right-click item) on the field that was right-clicked. */
-  | { lw: 'open-menu'; ctx?: boolean }
+  | { lw: 'open-menu'; ctx?: boolean; offer?: 'card' }
   /** Top frame: open the menu beside the child frame showing `url` (about `w` x `h`), which holds a card field. */
   | { lw: 'menu-up'; url: string; w: number; h: number; offer: 'card' | 'identity' }
   | { lw: 'teach' }

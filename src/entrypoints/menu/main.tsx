@@ -86,8 +86,15 @@ function Menu() {
     void load();
     // Unlocked in the popup while the menu is open (or the list was rebuilt after an unlock): show the logins.
     const on = (ch: Record<string, chrome.storage.StorageChange>, area: string) => area === 'session' && (ch.session || ch.index) && void load();
+    const offer = (msg: { event?: string }) => {
+      if (msg.event === 'passkey-offer') void load();
+    };
     chrome.storage.onChanged.addListener(on);
-    return () => chrome.storage.onChanged.removeListener(on);
+    chrome.runtime.onMessage.addListener(offer);
+    return () => {
+      chrome.storage.onChanged.removeListener(on);
+      chrome.runtime.onMessage.removeListener(offer);
+    };
   }, [token]);
 
   const items = useMemo(() => {
@@ -228,7 +235,7 @@ function Menu() {
     setFrameAsk(null);
     setConfirm(null);
     try {
-      outcome(await send('menuFill', { token, id, force }), id);
+      outcome(await send('menuFill', { token, id, force, approvedOrigins: force ? frameAsk?.origins : undefined }), id);
     } catch (e) {
       setMsg((e as RemoteError).message);
     } finally {
@@ -257,6 +264,7 @@ function Menu() {
       e.preventDefault();
       setSel((s) => Math.max(0, Math.min(items.length - 1, s + (e.key === 'ArrowDown' ? 1 : -1))));
     }
+    if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('.m-passkey')) return;
     if (e.key === 'Enter' && data && data.status !== 'unlocked') {
       e.preventDefault();
       // The PIN boxes unlock on the 6th digit; Enter there only resends a full PIN.
@@ -457,6 +465,12 @@ function Menu() {
         <input ref={input} placeholder={locked ? 'Litewarden is locked' : data.offer === 'login' ? `Filter ${data.site}` : w.filter} aria-label={w.filter} value={q} disabled={locked} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
       </label>
       {blocked && <div class="blocked">Part of this menu is hidden by the page, so clicks are ignored.</div>}
+      {data.passkey && (
+        <button class="btn sec m-passkey" disabled={busy} onClick={(e) => {
+          if (!can(e)) return;
+          void send('menuPasskey', { token }).catch((err: RemoteError) => setMsg(err.message));
+        }}>Use a passkey</button>
+      )}
       {locked && data.pin ? (
         <div class={`m-msg m-pin${pinErr ? ' err' : ''}`}>
           <b>Type your PIN to unlock</b>

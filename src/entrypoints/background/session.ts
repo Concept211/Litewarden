@@ -48,9 +48,12 @@ import {
   type SyncResponse,
   type Tokens,
 } from '../../core';
+import { canAddPasskey, decryptPasskey, encryptPasskey, passkeyChoice } from '../../core/passkeys';
+import { matchesPage } from '../../core/urlmatch';
+import type { Passkey, PasskeyChoice } from '../../shared/passkeys';
 import { walletOf } from '../../core/wallet';
 import type { Folder, ItemDetail, Progress, ShareMade, ShareUpload, StateInfo } from '../../shared/messages';
-import { dropKey, seal, unseal, type Sealed } from '../../shared/vaultkey';
+import { dropKey, seal, unseal } from '../../shared/vaultkey';
 import { getSettings, local, mem, type Account, type IndexItem, type Session, type SessionStore } from '../../shared/store';
 
 export class UserError extends LitewardenError {
@@ -343,17 +346,23 @@ export async function writeIfUnlocked(e: number, data: Partial<SessionStore>): P
 export let onLockChange: ((unlocked: boolean) => void) | null = null;
 export const setLockListener = (fn: (unlocked: boolean) => void) => (onLockChange = fn);
 
+let mirrorRevision = 0;
+
 /**
  * Mirror the session to disk (or remove the mirror). What lands in storage.local is sealed under a key content
  * scripts can't reach (see vaultkey.ts), never the raw user key.
  */
 export async function persistSession(session: Session | null): Promise<void> {
+  const revision = ++mirrorRevision;
   if (!session) {
     await local.set({ persistedSession: null });
     await dropKey();
     return;
   }
-  await local.set({ persistedSession: await seal(session) });
+  const e = epoch();
+  const sealed = await seal(session);
+  // A lock, settings change or newer deadline can supersede an in-flight seal.
+  if (e === epoch() && revision === mirrorRevision) await local.set({ persistedSession: sealed });
 }
 
 export async function lock() {
@@ -383,8 +392,11 @@ export async function touch() {
   const { session } = await mem.get('session');
   if (!session) return;
   const settings = await getSettings();
-  session.lockAt = settings.lockMinutes ? Date.now() + settings.lockMinutes * 60_000 : null;
-  if (await writeIfUnlocked(e, { session })) await armAutoLock();
+  const lockAt = settings.lockMinutes ? Date.now() + settings.lockMinutes * 60_000 : null;
+  if (session.lockAt === lockAt) return;
+  session.lockAt = lockAt;
+  if (!(await writeIfUnlocked(e, { session })) || e !== epoch()) return;
+  await Promise.all([armAutoLock(), settings.lockOnClose ? undefined : persistSession(session)]);
 }
 
 export async function armAutoLock() {
@@ -393,26 +405,25 @@ export async function armAutoLock() {
   if (session?.lockAt) await chrome.alarms.create('autolock', { when: session.lockAt });
 }
 
-/** Read the disk mirror. An unsealed one from an older build is accepted once and sealed on the spot. */
-async function openPersisted(p: Sealed | Session | null | undefined): Promise<Session | null> {
-  if (!p) return null;
-  if ('userKey' in p) {
-    await persistSession(p);
-    return p;
-  }
-  return unseal(p);
-}
-
-/** Browser start: restore a session mirrored to disk (only when "lock when the browser closes" is off). */
+/** Restore only after browser startup or extension update, never on a routine worker wake. */
 export async function restoreOnStartup() {
+  const e = epoch();
   const [{ persistedSession, pinWrapped }, settings] = await Promise.all([local.get('persistedSession', 'pinWrapped'), getSettings()]);
-  if (pinWrapped && settings.pinSurvivesRestart) await mem.set({ pinWrapped });
-  const restored = settings.lockOnClose ? null : await openPersisted(persistedSession);
-  if (restored) {
-    await mem.set({ session: restored });
-    await rebuildFromLocal().catch(() => {});
-    onLockChange?.(true);
-  }
+  if (pinWrapped && settings.pinSurvivesRestart) await writeIfUnlocked(e, { pinWrapped });
+  if (settings.lockOnClose || !persistedSession || e !== epoch()) return;
+  const legacy = 'userKey' in persistedSession;
+  const session = legacy ? persistedSession : await unseal(persistedSession);
+  if (!session || e !== epoch()) return;
+
+  // Older builds didn't update the mirror when the user changed "Lock after".
+  if (!settings.lockMinutes) session.lockAt = null;
+  else session.lockAt ??= session.unlockedAt + settings.lockMinutes * 60_000;
+  if (session.lockAt !== null && session.lockAt <= Date.now()) return lock();
+  if (legacy) await persistSession(session);
+  if (!(await writeIfUnlocked(e, { session }))) return;
+  await armAutoLock();
+  await rebuildFromLocal().catch(() => {});
+  if (e === epoch()) onLockChange?.(true);
 }
 
 // ---------- sync + index ----------
@@ -609,11 +620,18 @@ export async function assertConfirmed(id: string): Promise<void> {
   if (await needsReprompt(id)) throw new RepromptNeeded('Type your master password to use this item.');
 }
 
-export async function confirmItem(id: string, password: string) {
+/** Fresh verification only: a passkey prompt never opens the item in the popup. */
+export async function verifyPasskeyPassword(password: string): Promise<void> {
+  const e = epoch();
   await sessionKeys();
   await checkMasterPassword(password);
   const { lockout } = await mem.get('lockout');
-  await mem.set({ lockout: { ...(lockout ?? { pwUntil: 0, pinFails: 0 }), pwFails: 0, pwUntil: 0 } });
+  await writeIfUnlocked(e, { lockout: { ...(lockout ?? { pwUntil: 0, pinFails: 0 }), pwFails: 0, pwUntil: 0 } });
+  if (epoch() !== e) throw new UserError('Litewarden is locked.');
+}
+
+export async function confirmItem(id: string, password: string) {
+  await verifyPasskeyPassword(password);
   markConfirmed(id);
   return { status: 'ok' as const };
 }
@@ -687,15 +705,82 @@ export async function saveItem(id: string | null, draft: Draft): Promise<{ id: s
   if (id && !original) throw new UserError('That item is no longer in the vault. Sync and try again.');
   if (original?.organizationId && original.edit === false) throw new UserError("You can view this organization item but not change it.");
   const body = await encryptDraft(C, draft, keys, { original, encryptedFor: account.userId || v.profile.id });
-  const a = await api();
-  let saved: Cipher;
-  try {
-    saved = id ? await a.updateCipher(id, body) : await a.createCipher(body);
-  } catch (err) {
-    throw writeError(err, account.server, 'saved');
-  }
+  const saved = await writeCipher(await api(), id, body);
   await upsertLocal(saved);
   return { id: saved.id };
+}
+
+async function writeCipher(a: Api, id: string | null, body: Record<string, unknown>) {
+  try {
+    return id ? await a.updateCipher(id, body) : await a.createCipher(body);
+  } catch (err) {
+    throw writeError(err, a.base, 'saved');
+  }
+}
+
+// ---------- passkeys ----------
+
+export async function passkeyMatches(rpId: string, allow: string[]): Promise<PasskeyChoice[]> {
+  const e = epoch();
+  const [keys, v] = await Promise.all([sessionKeys(), vault()]);
+  const candidates = v.ciphers.filter((c) => Array.isArray(c.login?.fido2Credentials) && c.login.fido2Credentials.length);
+  // One corrupt or inaccessible cipher must not hide the rest of the user's passkeys.
+  const choices = await Promise.all(candidates.map((c) => passkeyChoice(C, c, keys, rpId, allow).catch(() => null)));
+  if (epoch() !== e) throw new UserError('Litewarden is locked.');
+  return choices.filter((choice): choice is PasskeyChoice => !!choice);
+}
+
+export async function passkeyTargets(origin: string): Promise<PasskeyChoice[]> {
+  const e = epoch();
+  const [v, { session, index }] = await Promise.all([vault(), mem.get('session', 'index')]);
+  if (!session || epoch() !== e) throw new UserError('Litewarden is locked.');
+  const matches = new Map<string, IndexItem>();
+  for (const item of index ?? []) {
+    if (item.type === CipherType.Login && matchesPage(item.uris, origin)) matches.set(item.id, item);
+  }
+  const choices: PasskeyChoice[] = [];
+  for (const cipher of v.ciphers) {
+    const item = matches.get(cipher.id);
+    if (item && canAddPasskey(cipher)) choices.push({ id: item.id, name: item.name, username: item.username ?? '', reprompt: cipher.reprompt === 1 });
+  }
+  return choices;
+}
+
+export async function readPasskey(id: string, rpId: string, allow: string[]): Promise<Passkey> {
+  const e = epoch();
+  const [keys, v] = await Promise.all([sessionKeys(), vault()]);
+  const item = v.ciphers.find((c) => c.id === id);
+  if (!item) throw new UserError('This passkey is no longer available.');
+  const key = await decryptPasskey(C, item, keys, rpId, allow);
+  if (epoch() !== e || vaultCache !== v || !v.ciphers.includes(item)) throw new UserError('The vault changed. Try again.');
+  return key;
+}
+
+// Two approvals must not race each other to replace the same empty credential list.
+const addingPasskey = new Set<string>();
+
+export async function savePasskey(passkey: Passkey, origin: string, id: string | null): Promise<void> {
+  const e = epoch();
+  const signedIn = accountEpoch;
+  if (id !== null && addingPasskey.has(id)) throw new UserError('Already adding a passkey to this login.');
+  if (id !== null) addingPasskey.add(id);
+  try {
+    const [keys, v, account, a] = await Promise.all([sessionKeys(), vault(), requireAccount(), api()]);
+    const original = id === null ? null : v.ciphers.find((c) => c.id === id);
+    if (original === undefined) throw new UserError('That login is no longer in the vault.');
+    const body = await encryptPasskey(C, passkey, origin, keys, { original, encryptedFor: account.userId || v.profile.id });
+    if (epoch() !== e || signedIn !== accountEpoch || vaultCache !== v || (original && !v.ciphers.includes(original))) throw new UserError('The vault changed. Try again.');
+    const saved = await writeCipher(a, id, body);
+    const credentials = saved.login?.fido2Credentials;
+    const sent = body.login.fido2Credentials[0]!;
+    if (!Array.isArray(credentials) || !credentials.some((c) => c?.credentialId === sent.credentialId && c.keyValue === sent.keyValue)) throw new UserError('The server did not save the passkey.');
+    await oneAtATime(async () => {
+      if (epoch() !== e || signedIn !== accountEpoch) throw new UserError('The vault changed. Try again.');
+      await upsertLocalNow(saved);
+    });
+  } finally {
+    if (id !== null) addingPasskey.delete(id);
+  }
 }
 
 export async function trashItem(id: string): Promise<void> {

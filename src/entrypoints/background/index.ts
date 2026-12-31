@@ -6,9 +6,10 @@ import { fenceStorage, getSettings, local, mem, type IndexItem, type Settings } 
 import { clearClipboard, rememberCopy } from './clipboard';
 import { fill } from './fill';
 import { launch } from './launch';
-import { csHandlers, forgetTab, inpageHandlers, onIndexReady, openMenuAt, openMenuCommand, patchSettings, pushPrompt, refreshAll } from './inpage';
+import { csHandlers, forgetTab, formFill, inpageHandlers, onIndexReady, openMenuAt, openMenuCommand, patchSettings, pushPrompt, refreshAll } from './inpage';
 import { pruneGenerated } from './generated';
 import { armSyncAlarm, startLive, stopLive } from './live';
+import { cancelPasskeys, installPasskeys, passkeysUnlocked, registerPasskeys } from './passkeys';
 import * as S from './session';
 import { forgetTotpTab, totpHandlers } from './twofa';
 
@@ -48,6 +49,7 @@ const handlers: Handlers = {
     if (s > 0) await chrome.alarms.create('clipclear', { when: Date.now() + s * 1000 });
   },
   fill: async ({ tabId, id, force, allowFrame }) => fill(tabId, id, force, allowFrame || !(await getSettings()).askFrames),
+  fillSavedForm: ({ tabId, id, approvedOrigins, pageUrl }) => formFill(tabId, id, approvedOrigins, pageUrl),
   launch: async ({ id, tabId }) => {
     await S.assertConfirmed(id);
     return launch(id, tabId);
@@ -57,6 +59,7 @@ const handlers: Handlers = {
   setSettings: async (patch) => {
     const { settings } = await local.get('settings');
     const next: Settings = { ...(await getSettings()), ...settings, ...patch };
+    if ('passkeys' in patch) await registerPasskeys(next.passkeys);
     await local.set({ settings: next });
     if ('lockMinutes' in patch) await S.touch();
     if ('lockOnClose' in patch) {
@@ -69,8 +72,8 @@ const handlers: Handlers = {
     }
     if ('liveSync' in patch) await (next.liveSync ? startLive() : stopLive('off'));
     if ('syncMinutes' in patch) await armSyncAlarm();
-    // Content scripts follow these (field icons, focus menu, save prompts).
-    if (['fieldIcon', 'iconOffSites', 'menuOnFocus', 'savePrompt', 'neverSaveSites', 'theme', 'fillForms'].some((k) => k in patch)) await refreshAll();
+    // Only settings used by the content scripts need a tab refresh.
+    if (['fieldIcon', 'iconOffSites', 'menuOnFocus', 'theme', 'fillForms'].some((k) => k in patch)) await refreshAll();
     return next;
   },
   getItem: ({ id }) => S.itemDetail(id),
@@ -159,15 +162,18 @@ async function setIcon(unlocked: boolean) {
 
 export default defineBackground(() => {
   void fenceStorage();
+  installPasskeys();
   S.setLockListener((unlocked) => {
     void setIcon(unlocked);
     if (!unlocked) void mem.remove('tabMatches');
     void refreshAll().catch(() => {});
     if (unlocked) {
+      passkeysUnlocked();
       void pruneGenerated().catch(() => {});
       void startLive().catch(() => {});
       void armSyncAlarm().catch(() => {});
     } else {
+      cancelPasskeys();
       void stopLive('off');
       void chrome.alarms.clear('sync');
     }
@@ -204,25 +210,36 @@ export default defineBackground(() => {
   chrome.commands.onCommand.addListener((cmd) => {
     if (cmd === 'open-menu') void openMenuCommand();
   });
+  // Chrome clears storage.session on update (including Reload for unpacked extensions).
+  // An update can coincide with browser startup; only rebuild the vault once.
+  let restoring: Promise<void> | undefined;
+  const restore = () => { restoring ??= S.restoreOnStartup(); };
+  chrome.runtime.onStartup.addListener(restore);
+
   // Right-click in a field: "Fill with Litewarden" opens the in-page menu there. Right-click on the page (the field
   // icon too) or the toolbar button: "Show Litewarden icons in fields" hides or shows every field icon at once, for
   // screenshots. Chrome keeps the items across restarts, so they're made once per install or update.
-  chrome.runtime.onInstalled.addListener(() => {
+  chrome.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'update') restore();
+    void getSettings().then((settings) => registerPasskeys(settings.passkeys));
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create({ id: 'open-menu', title: 'Fill with Litewarden', contexts: ['editable'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
-      void getSettings().then((st) =>
-        chrome.contextMenus.create({ id: 'icons', type: 'checkbox', checked: st.fieldIcon, title: 'Show Litewarden icons in fields', contexts: ['page', 'frame', 'action'] }),
-      );
+      void getSettings().then((st) => {
+        chrome.contextMenus.create({ id: 'fill-card', title: 'Fill with a saved card…', contexts: ['page', 'frame', 'editable'], documentUrlPatterns: ['http://*/*', 'https://*/*'], visible: st.fillForms });
+        chrome.contextMenus.create({ id: 'icons', type: 'checkbox', checked: st.fieldIcon, title: 'Show Litewarden icons in fields', contexts: ['page', 'frame', 'action'] });
+      });
     });
   });
   chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === 'open-menu' && tab?.id != null) void openMenuAt(tab.id, info.frameId ?? 0);
+    if (info.menuItemId === 'fill-card' && tab?.id != null) void openMenuAt(tab.id, info.frameId ?? 0, 'card');
     if (info.menuItemId === 'icons') void patchSettings({ fieldIcon: !!info.checked });
   });
   // The checkbox follows the setting however it changed (Settings page, this menu, another window).
   chrome.storage.onChanged.addListener((ch, area) => {
     const next = area === 'local' ? (ch.settings?.newValue as Partial<Settings> | undefined) : undefined;
     if (next && 'fieldIcon' in next) chrome.contextMenus.update('icons', { checked: !!next.fieldIcon }, () => void chrome.runtime.lastError);
+    if (next && 'fillForms' in next) chrome.contextMenus.update('fill-card', { visible: !!next.fillForms }, () => void chrome.runtime.lastError);
   });
 
   chrome.alarms.onAlarm.addListener((a) => {
@@ -270,7 +287,6 @@ export default defineBackground(() => {
     }
   });
 
-  chrome.runtime.onStartup.addListener(() => void S.restoreOnStartup());
   // On every worker start (install, browser start, wake after being killed) make the icon match the state.
   void S.state().then((s) => setIcon(s.status === 'unlocked')).catch(() => {});
   void S.armAutoLock().catch(() => {});

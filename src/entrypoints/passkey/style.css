@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+.passkey, .passkey form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.passkey { padding: 18px; min-height: 100vh; overflow-wrap: anywhere; font-size: 14px; }
+.passkey header { display: flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 700; }
+.passkey h1 { margin: 0; font-size: 21px; }
+.passkey dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+}
+.passkey dt, .passkey .who > bdi { color: var(--muted); font-size: 13px; }
+.passkey dd { margin: 0; font: 13px/1.4 var(--mono); }
+.passkey dd bdi { display: block; max-height: 4.2em; overflow: auto; }
+.passkey fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.passkey legend, .verification { padding: 0 0 5px; font-weight: 700; }
+.passkey .list { max-height: clamp(88px, 100vh - 425px, 200px); overflow: auto; scrollbar-width: thin; }
+.passkey .row { height: auto; min-height: 40px; padding: 6px; }
+.passkey .row:has(:checked) { border-color: var(--accent); background: var(--accent-tint); }
+.passkey input { accent-color: var(--accent); }
+.passkey .who { min-width: 0; display: grid; gap: 2px; }
+.verification input {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  padding: 9px;
+  border-radius: var(--r-btn);
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.passkey .notice { padding: 10px; border-radius: var(--r-btn); background: var(--warn); color: var(--warn-ink); }
+.passkey .btn { justify-content: center; }
+.passkey .btn:disabled { opacity: .55; cursor: default; }
+.passkey footer { display: flex; justify-content: space-between; margin-top: auto; flex-wrap: wrap; }

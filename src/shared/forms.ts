@@ -3,7 +3,7 @@
 // and the fill script (where each part of a card or an identity goes). Plain DOM like fields.ts. Evidence in order:
 // the autocomplete attribute (the standard tokens, with "shipping" / "billing" / section-* in front), then the
 // field's name, id, placeholder, aria-label and label text.
-import { ac, describe } from './fields';
+import { ac, describe, visible } from './fields';
 
 export type CardPart = 'number' | 'name' | 'given' | 'family' | 'exp' | 'month' | 'year' | 'code' | 'brand';
 export type AddrPart =
@@ -44,6 +44,9 @@ const CARD_AC: Record<string, CardPart> = {
   'cc-csc': 'code',
   'cc-type': 'brand',
 };
+
+// Stripe Elements can disable browser autocomplete and identify each hosted input with this attribute.
+const ELEMENT_PARTS = new Map<string, CardPart>([['cardNumber', 'number'], ['cardExpiry', 'exp'], ['cardCvc', 'code']]);
 
 const ADDR_AC: Record<string, AddrPart> = {
   name: 'fullName',
@@ -121,14 +124,6 @@ function fillable(el: Element): el is FormField {
   return el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
 }
 
-function shown(el: FormField): boolean {
-  if (!el.isConnected || el.disabled || (el as HTMLInputElement).readOnly) return false;
-  const r = el.getBoundingClientRect();
-  if (r.width < 2 || r.height < 2) return false;
-  const cs = getComputedStyle(el);
-  return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05;
-}
-
 const acOf = (el: FormField) => (el instanceof HTMLInputElement ? ac(el) : (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/));
 
 /** The field's names and labels as words: "ship_state", "shipState" and "ship-state" all read "ship state". */
@@ -157,6 +152,8 @@ export function cardPart(el: FormField): CardPart | null {
   const a = acOf(el);
   for (const t of a) if (CARD_AC[t]) return CARD_AC[t]!;
   if (a.some((t) => ADDR_AC[t] || t === 'username' || t.endsWith('password') || t === 'one-time-code')) return null;
+  const hosted = ELEMENT_PARTS.get(el.getAttribute('data-elements-stable-field-name') ?? '');
+  if (hosted) return hosted;
   const d = text(el);
   if (!d.trim() || /gift.?card|coupon|promo|voucher|search/i.test(d)) return null;
   // Card words only count with a hint of a card around them, so a "Name" or "Year of birth" box isn't one.
@@ -200,6 +197,28 @@ export interface FormMap {
 /** Address parts that make a form an address form (with at least two others): not just a name and an email. */
 const PLACE: AddrPart[] = ['street', 'address1', 'city', 'postalCode', 'state'];
 
+/** Some checkouts put the cardholder's names beside the hosted fields on the merchant page. Only
+ * use an unambiguous pair in the same payment section, without contact or shipping address fields. */
+function hostedCardholder(root: Document | ShadowRoot | Element, addr: FormMap['addr']): FormMap['card'] {
+  if (!addr.some(({ part }) => part === 'firstName') || !addr.some(({ part }) => part === 'lastName')) return [];
+  for (const frame of root.querySelectorAll<HTMLIFrameElement>('iframe[title*="card number" i], [role="group"][aria-label*="card number" i] iframe')) {
+    if (!frame.getClientRects().length) continue;
+    const section = frame.closest('form, fieldset, section, main');
+    for (let group = frame.parentElement; group && group !== frame.ownerDocument.body; group = group.parentElement) {
+      const nearby = addr.filter(({ el }) => group.contains(el));
+      if (nearby.length) {
+        const pair = nearby.filter(({ el }) => el.closest('form, fieldset, section, main') === section && !acOf(el).includes('shipping'));
+        const first = pair.find(({ el, part }) => part === 'firstName' && acOf(el).includes('given-name'));
+        const last = pair.find(({ el, part }) => part === 'lastName' && acOf(el).includes('family-name'));
+        if (nearby.length === 2 && first && last) return [{ el: first.el, part: 'given' }, { el: last.el, part: 'family' }];
+        break;
+      }
+      if (group === section) break;
+    }
+  }
+  return [];
+}
+
 /**
  * The visible card and address fields under `root`. `strict` (for icons): a card form needs its number box and an
  * address form a real address. The fill takes every part it finds, since a payment company puts each card box in a
@@ -212,7 +231,7 @@ export function formFields(root: Document | ShadowRoot | Element = document, str
     // The names first (cheap), the computed style only for the fields that matter.
     const c = cardPart(el);
     const p = c ? null : addrPart(el);
-    if (!(c || p) || !shown(el)) continue;
+    if (!(c || p) || !visible(el)) continue;
     if (c) card.push({ el, part: c });
     else addr.push({ el, part: p! });
   }
@@ -220,8 +239,14 @@ export function formFields(root: Document | ShadowRoot | Element = document, str
   const hasNumber = card.some((c) => c.part === 'number');
   const parts = new Set(addr.map((a) => a.part));
   const isAddress = parts.size >= 3 && PLACE.some((p) => parts.has(p));
-  if (!strict) return { card, addr };
-  return { card: hasNumber ? card : [], addr: isAddress ? addr : [] };
+  if (!strict) {
+    if (window === window.top && !card.some(({ part }) => part === 'name' || part === 'given' || part === 'family')) card.push(...hostedCardholder(root, addr));
+    return { card, addr };
+  }
+  // A hosted expiry or CVC often lives alone in a small payment frame. Only an explicit payment
+  // marker earns an icon there. The fill still requires a number field somewhere in the tab.
+  const hosted = window !== window.top && card.some(({ el }) => acOf(el).some((t) => Object.hasOwn(CARD_AC, t)) || ELEMENT_PARTS.has(el.getAttribute('data-elements-stable-field-name') ?? ''));
+  return { card: hasNumber || hosted ? card : [], addr: isAddress ? addr : [] };
 }
 
 /** Inputs, selects and text areas in document order, through open shadow roots. */
@@ -242,7 +267,7 @@ export function allFields(root: Document | ShadowRoot | Element = document): For
 /** Cheap first check for the lazy content script: anything that looks like a card or address field. */
 export function looksLikeForm(doc: Document): boolean {
   return !!doc.querySelector(
-    'input[autocomplete*=cc-number i], input[autocomplete*=postal-code i], input[autocomplete*=address-line1 i], input[autocomplete*=street-address i], input[name*=card i], input[id*=card i], input[name*=zip i], input[name*=postal i], input[id*=zip i], input[name*=address i], input[id*=address i]',
+    'input[autocomplete*="cc-" i], input[data-elements-stable-field-name], input[autocomplete*=postal-code i], input[autocomplete*=address-line1 i], input[autocomplete*=street-address i], input[name*=card i], input[id*=card i], input[name*=zip i], input[name*=postal i], input[id*=zip i], input[name*=address i], input[id*=address i]',
   );
 }
 

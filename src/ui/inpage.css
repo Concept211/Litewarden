@@ -4,6 +4,8 @@ html.is-menu,html.is-menu body{background:transparent!important;height:auto;min-
 html.is-menu .app{height:auto;overflow:visible}
 .menu{height:auto;max-height:236px}
 .menu #mlist{max-height:174px;padding-bottom:4px}
+.menu .m-passkey{flex:none;min-height:30px;margin:2px 6px 4px;justify-content:center}
+.menu:has(.m-passkey) #mlist{max-height:138px}
 .m-row .who{flex:1;min-width:0;line-height:1.25}
 .m-row .nm{font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-row .un{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
