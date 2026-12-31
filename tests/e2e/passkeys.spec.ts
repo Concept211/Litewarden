@@ -28,13 +28,17 @@ test('website passkeys: consent, vault round trip, conditional sign-in and nativ
   const username = `${rpName}@example.test`;
   const opened = ctx.waitForEvent('page');
   const registration = page.evaluate(async ({ name, rpName }) => {
+    // Sites such as Google offer a passkey only when this is true, which Chrome on Linux alone never says.
+    const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
     const result = await navigator.credentials.create({ publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: rpName },
       user: { id: crypto.getRandomValues(new Uint8Array(16)), name, displayName: 'Test' },
-      pubKeyCredParams: [{ alg: -7, type: 'public-key' }], authenticatorSelection: { userVerification: 'required' },
+      pubKeyCredParams: [{ alg: -7, type: 'public-key' }], authenticatorSelection: { userVerification: 'required' }, attestation: 'direct',
+      // As Google sends them: legacy U2F extensions the vault can ignore.
+      extensions: { appidExclude: 'https://www.gstatic.com/securitykey/origins.json', googleLegacyAppidSupport: false } as AuthenticationExtensionsClientInputs,
     } }) as PublicKeyCredential;
     const response = result.response as AuthenticatorAttestationResponse;
-    return { id: result.id, key: Array.from(new Uint8Array(response.getPublicKey()!)), type: JSON.parse(new TextDecoder().decode(response.clientDataJSON)).type };
+    return { available, id: result.id, key: Array.from(new Uint8Array(response.getPublicKey()!)), type: JSON.parse(new TextDecoder().decode(response.clientDataJSON)).type };
   }, { name: username, rpName });
   const prompt = await opened;
   await prompt.setViewportSize({ width: 410, height: 510 });
@@ -46,6 +50,7 @@ test('website passkeys: consent, vault round trip, conditional sign-in and nativ
   await prompt.getByRole('button', { name: 'Save passkey' }).click();
   const registered = await registration;
   expect(registered.type).toBe('webauthn.create');
+  expect(registered.available).toBe(true);
   const key = createPublicKey({ key: Buffer.from(registered.key), format: 'der', type: 'spki' });
 
   // Sign out rather than merely lock so the assertion must use a fresh server copy.

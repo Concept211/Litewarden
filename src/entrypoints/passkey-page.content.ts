@@ -15,12 +15,25 @@ export default defineContentScript({
     const nativeCreate = credentials.create.bind(credentials);
     const nativeGet = credentials.get.bind(credentials);
 
+    // The vault is a user-verifying platform authenticator (the master password verifies). Sites such as
+    // Google check this before offering to create a passkey, and Chrome says no where it has none (Linux).
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
+    PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
+    const capabilities = (PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> }).getClientCapabilities;
+    if (capabilities) {
+      const nativeCapabilities = capabilities.bind(PublicKeyCredential);
+      (PublicKeyCredential as unknown as { getClientCapabilities: () => Promise<Record<string, boolean>> }).getClientCapabilities = async () =>
+        ({ ...await nativeCapabilities(), passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true, conditionalGet: true });
+    }
+
     credentials.create = async (options?: CredentialCreationOptions) => {
       if (!options?.publicKey || options.signal?.aborted || 'password' in options || 'federated' in options ||
           ('mediation' in options && options.mediation === 'conditional')) return nativeCreate(options);
       const key = options.publicKey;
+      // The vault has no attestation key, so it answers "none" as any such authenticator would. Only enterprise
+      // attestation asks for a specific device.
       if (!supported(key, key.rp?.id, 'create') || key.authenticatorSelection?.authenticatorAttachment === 'cross-platform' ||
-          (key.attestation && key.attestation !== 'none')) {
+          key.attestation === 'enterprise') {
         return nativeCreate(options);
       }
       // An empty parameter list asks for WebAuthn's defaults, including ES256.
@@ -93,7 +106,11 @@ function supported(key: PublicKeyCredentialCreationOptions | PublicKeyCredential
   if (location.hostname !== rp && !location.hostname.endsWith(`.${rp}`)) return false;
   const { hints } = key as { hints?: string[] };
   if (hints?.length && !hints.includes('client-device')) return false;
-  if (key.extensions && Object.keys(key.extensions).some(name => kind !== 'create' || name !== 'credProps')) return false;
+  // On create, the vault answers credProps and can ignore extensions about legacy U2F keys, which it never
+  // holds: appidExclude, and googleLegacyAppidSupport when off (Google sends both). Anything else needs the browser.
+  const extensions = (key.extensions ?? {}) as Record<string, unknown>;
+  if (Object.entries(extensions).some(([name, value]) => kind !== 'create' ||
+      !(name === 'credProps' || name === 'appidExclude' || (name === 'googleLegacyAppidSupport' && value === false)))) return false;
   const policy = (document as Document & { featurePolicy?: { features(): string[]; allowsFeature(name: string): boolean } }).featurePolicy;
   const feature = `publickey-credentials-${kind}`;
   return !policy?.features().includes(feature) || policy.allowsFeature(feature);
